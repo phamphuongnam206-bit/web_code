@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theo dõi xe NhungProject</title>
+<style>
+:root {
+  --board: #14304f;      /* blueprint navy: the taped field */
+  --page: #0e2540;
+  --panel: #173a5e;
+  --line: rgba(226, 236, 245, 0.16);
+  --chalk: #e2ecf5;
+  --dim: #9fb4c8;
+  --tape: #e9d8a6;       /* masking tape: the planned route */
+  --left: #ff8a5b;       /* left wheel */
+  --right: #5bd1d7;      /* right wheel */
+  --gyro: #c7a6ff;
+  --warn: #ffb020;
+  --fault: #ff5d73;
+  --ok: #7ddc8a;
+  --font: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--chalk); font: 14px/1.4 var(--font); }
+body { min-height: 100vh; }
+button, select, input { font: inherit; color: inherit; }
+button {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--chalk); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--tape); outline-offset: 2px; }
+button.stop { background: #7a2232; border-color: var(--fault); font-weight: 600; }
+button.go { background: #1f5a3a; border-color: var(--ok); }
+button:disabled { opacity: 0.45; cursor: default; }
+select, input[type=text], input[type=number] {
+  background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+}
+.num { font-variant-numeric: tabular-nums; }
+
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--page);
+  position: sticky; top: 0; z-index: 5;
+}
+header h1 { font-size: 20px; font-weight: 600; margin: 0 8px 0 0; letter-spacing: 0.2px; }
+.group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.status { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #55687c; }
+.dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(125, 220, 138, 0.18); }
+.state-badge { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--chalk); }
+.state-badge.run { border-color: var(--ok); color: var(--ok); }
+.state-badge.fault { border-color: var(--fault); color: var(--fault); }
+.fw { color: var(--dim); font-size: 13px; }
+
+#msgBar { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 10px 16px 0;
+  padding: 10px 14px; border: 1px solid var(--warn); border-radius: 8px; background: rgba(255, 176, 32, 0.12); }
+#msgBar[hidden] { display: none; }
+main {
+  display: grid; gap: 14px; padding: 14px 16px 24px;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  grid-template-areas: "map side" "scope events";
+}
+@media (max-width: 1100px) {
+  main { grid-template-columns: 1fr; grid-template-areas: "map" "side" "scope" "events"; }
+}
+section { min-width: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; color: var(--chalk); }
+.hint { color: var(--dim); font-size: 13px; }
+
+/* The field: the one bold element. */
+#mapWrap { grid-area: map; position: relative; }
+#map { width: 100%; aspect-ratio: 1920 / 1520; display: block; background: var(--board);
+       border-radius: 10px; border: 1px solid var(--line); cursor: crosshair; }
+#mapEmpty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  max-width: 460px; padding: 16px 18px; background: rgba(14, 37, 64, 0.92);
+  border: 1px solid var(--line); border-radius: 10px;
+}
+#mapEmpty p { margin: 0 0 8px; }
+#mapEmpty p:last-child { margin-bottom: 0; }
+#hover { position: absolute; right: 12px; top: 10px; color: var(--dim); font-size: 13px; pointer-events: none; }
+.timeline { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.timeline input[type=range] { flex: 1; min-width: 180px; accent-color: var(--tape); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; color: var(--dim); font-size: 13px; }
+.legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+
+/* Live readings */
+#side { grid-area: side; display: flex; flex-direction: column; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.wheels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.wheel h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.wheel.l h3 { color: var(--left); }
+.wheel.r h3 { color: var(--right); }
+.big { font-size: 30px; font-weight: 600; line-height: 1.1; }
+.unit { font-size: 13px; color: var(--dim); font-weight: 400; margin-left: 4px; }
+.rows { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin-top: 6px; }
+.rows dt { color: var(--dim); }
+.rows dd { margin: 0; text-align: right; }
+.bar { height: 6px; background: rgba(226, 236, 245, 0.1); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.bar > div { height: 100%; width: 0; border-radius: 3px; }
+.wheel.l .bar > div { background: var(--left); }
+.wheel.r .bar > div { background: var(--right); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ranges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 4px; }
+.range { text-align: center; }
+.range .big { font-size: 22px; }
+.range .name { color: var(--dim); font-size: 12px; }
+.summary .rows { grid-template-columns: auto 1fr auto 1fr; }
+.good { color: var(--ok); }
+.bad { color: var(--fault); }
+.meh { color: var(--warn); }
+
+/* Scope traces */
+#scope { grid-area: scope; display: flex; flex-direction: column; gap: 10px; }
+.trace { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 6px; }
+.trace-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.trace-head span { color: var(--dim); font-size: 13px; }
+.trace canvas { width: 100%; height: 120px; display: block; }
+
+/* Events + commands + params */
+#events { grid-area: events; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#eventList { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow: auto; font-size: 13px; }
+#eventList li { padding: 3px 4px; border-bottom: 1px solid rgba(226, 236, 245, 0.06); cursor: default; }
+#eventList li[data-t] { cursor: pointer; }
+#eventList li[data-t]:hover { background: rgba(226, 236, 245, 0.06); }
+#eventList .t { color: var(--dim); display: inline-block; min-width: 64px; }
+#eventList .warn { color: var(--warn); }
+#eventList .fault { color: var(--fault); }
+#eventList .ok { color: var(--ok); }
+#eventList .info { color: var(--tape); }
+.cmd { display: flex; gap: 8px; }
+.cmd input { flex: 1; min-width: 0; }
+#params { width: 100%; border-collapse: collapse; font-size: 13px; }
+#params td { padding: 3px 4px; border-bottom: 1px solid rgba(226, 236, 245, 0.06); }
+header a { color: var(--tape); }
+#params input { width: 90px; background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; color: var(--chalk); }
+#params .range-col { color: var(--dim); }
+details summary { cursor: pointer; color: var(--chalk); }
+.settings { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.settings input { width: 80px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Theo dõi xe</h1>
+  <nav class="group"><a href="sa_ban.html">Sa bàn</a><a href="dieu_khien.html">Lái tay</a></nav>
+  <div class="group">
+    <button id="btnBle" title="Chọn module BLE UART của xe">Kết nối BLE</button>
+    <select id="baud" aria-label="Tốc độ cổng COM">
+      <option value="115200">115200 (dây USB–UART)</option>
+      <option value="38400">38400 (HC-05)</option>
+      <option value="9600">9600 (HC-05 mặc định)</option>
+    </select>
+    <button id="btnSerial">Kết nối cổng COM</button>
+    <button id="btnDisconnect" disabled>Ngắt kết nối</button>
+    <button id="btnCheck" disabled title="Gửi $PING, xe trả lời #PONG thì tín hiệu đọc được">Kiểm tra tín hiệu</button>
+  </div>
+  <div class="status"><span class="dot" id="connDot"></span><span id="connText">Chưa kết nối</span><span id="rateText" class="num"></span></div>
+  <span class="state-badge" id="stateBadge">Chưa có dữ liệu</span>
+  <div class="group">
+    <button class="go" id="btnStart" disabled title="Giống ấn SW1 khi xe đang chờ">Chạy</button>
+    <button class="stop" id="btnStop" disabled title="Phím Esc">Dừng xe</button>
+  </div>
+  <div class="group">
+    <button id="btnMap" disabled>Đọc bản đồ đã lưu</button>
+    <button id="btnSave">Lưu log</button>
+    <label><button id="btnOpen" type="button">Mở log</button><input type="file" id="fileOpen" accept=".txt,.log,.csv" hidden></label>
+    <button id="btnClear">Xóa</button>
+    <button id="btnDemo" title="Phát log mô phỏng của firmware base_project">Xem dữ liệu mẫu</button>
+  </div>
+  <span class="fw" id="fwText"></span>
+</header>
+<div id="msgBar" hidden><span id="msgText"></span><button id="msgClose" aria-label="Đóng thông báo">Đóng</button></div>
+
+<main>
+  <section id="mapWrap" aria-label="Sa bàn">
+    <canvas id="map" aria-label="Sa bàn: lộ trình và đường xe đi"></canvas>
+    <div id="hover" class="num"></div>
+    <div id="mapEmpty">
+      <p><strong>Chưa có dữ liệu từ xe.</strong></p>
+      <p>Trên Mac, mở bằng Google Chrome, bấm <em>Kết nối BLE</em>, chọn module của xe rồi bấm <em>Ghép đôi</em> nếu Chrome hỏi. Số đo sẽ hiện cả khi xe đang đứng yên.</p>
+      <p>Với Bluetooth Classic đã ghép đôi hoặc dây USB–UART, chọn tốc độ phù hợp rồi bấm <em>Kết nối cổng COM</em>.</p>
+      <p>Muốn xem lại một lần chạy cũ: bấm <em>Mở log</em>. Muốn xem thử trang hoạt động thế nào: bấm <em>Xem dữ liệu mẫu</em>.</p>
+    </div>
+    <div class="timeline">
+      <select id="runSel" aria-label="Chọn lượt chạy"></select>
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Thời điểm trong lượt chạy">
+      <span class="num" id="scrubText">–</span>
+      <button id="btnLive">Trực tiếp</button>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--tape)"></i>Lộ trình xe định đi</span>
+      <span><i style="background:var(--chalk)"></i>Đường xe tự tính (lượt đang xem)</span>
+      <span><i style="background:rgba(226,236,245,.35)"></i>Lượt trước</span>
+      <span><i style="background:var(--left)"></i>Bánh trái</span>
+      <span><i style="background:var(--right)"></i>Bánh phải</span>
+      <span><i style="background:var(--warn)"></i>Cảnh báo</span>
+    </div>
+  </section>
+
+  <section id="side" aria-label="Số đo trực tiếp">
+    <div class="panel">
+      <div class="wheels">
+        <div class="wheel l">
+          <h3>Bánh trái</h3>
+          <div class="big num" id="cpsL">–<span class="unit">CPS</span></div>
+          <dl class="rows num">
+            <dt>Mục tiêu</dt><dd id="tgtL">–</dd>
+            <dt>Tốc độ</dt><dd id="mmsL">–</dd>
+            <dt>Encoder (tổng xung)</dt><dd id="encL">–</dd>
+            <dt>PWM</dt><dd id="pwmL">–</dd>
+          </dl>
+          <div class="bar" title="PWM trên 255"><div id="pwmBarL"></div></div>
+        </div>
+        <div class="wheel r">
+          <h3>Bánh phải</h3>
+          <div class="big num" id="cpsR">–<span class="unit">CPS</span></div>
+          <dl class="rows num">
+            <dt>Mục tiêu</dt><dd id="tgtR">–</dd>
+            <dt>Tốc độ</dt><dd id="mmsR">–</dd>
+            <dt>Encoder (tổng xung)</dt><dd id="encR">–</dd>
+            <dt>PWM</dt><dd id="pwmR">–</dd>
+          </dl>
+          <div class="bar" title="PWM trên 255"><div id="pwmBarR"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="pair">
+      <div class="panel">
+        <h2>Gyro (MPU6050)</h2>
+        <div class="big num" id="gyroRate">–<span class="unit">°/s</span></div>
+        <dl class="rows num">
+          <dt>Encoder tính ra</dt><dd id="encRate">–</dd>
+          <dt>Góc gyro</dt><dd id="gyroYaw">–</dd>
+          <dt>Hướng xe</dt><dd id="poseYaw">–</dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h2>Bám đường</h2>
+        <div class="big num" id="crossVal">–<span class="unit">mm lệch</span></div>
+        <dl class="rows num">
+          <dt>Lệch hướng</dt><dd id="headVal">–</dd>
+          <dt>Giai đoạn</dt><dd id="phaseVal">–</dd>
+          <dt>Đã đi</dt><dd id="stationVal">–</dd>
+          <dt>Lệch 2 bánh</dt><dd id="syncVal">–</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Cảm biến khoảng cách VL53L0X</h2>
+      <div class="ranges num">
+        <div class="range"><div class="big" id="r0">–</div><div class="name">Trái chéo</div></div>
+        <div class="range"><div class="big" id="r1">–</div><div class="name">Trái thẳng</div></div>
+        <div class="range"><div class="big" id="r2">–</div><div class="name">Phải thẳng</div></div>
+        <div class="range"><div class="big" id="r3">–</div><div class="name">Phải chéo</div></div>
+      </div>
+      <p class="hint" id="rangeHint">mm, “–” là không thấy vật trong 1,2 m hoặc firmware không dùng VL53.</p>
+    </div>
+    <div class="panel summary">
+      <h2 id="sumTitle">Kết quả lượt chạy</h2>
+      <dl class="rows num" id="sumRows"><dt>Chưa có lượt nào kết thúc</dt><dd></dd></dl>
+    </div>
+  </section>
+
+  <section id="scope" aria-label="Biểu đồ theo thời gian">
+    <div class="trace"><div class="trace-head"><h2>Tốc độ bánh (CPS)</h2><span id="lg0"></span></div><canvas id="c0"></canvas></div>
+    <div class="trace"><div class="trace-head"><h2>PWM</h2><span id="lg1"></span></div><canvas id="c1"></canvas></div>
+    <div class="trace"><div class="trace-head"><h2>Tốc độ quay: gyro so với encoder (°/s)</h2><span id="lg2"></span></div><canvas id="c2"></canvas></div>
+    <div class="trace"><div class="trace-head"><h2>Lệch khỏi đường (mm) và lệch hướng (°)</h2><span id="lg3"></span></div><canvas id="c3"></canvas></div>
+    <div class="trace"><div class="trace-head"><h2>VL53L0X (mm)</h2><span id="lg4"></span></div><canvas id="c4"></canvas></div>
+  </section>
+
+  <section id="events" aria-label="Sự kiện, lệnh và tham số">
+    <div class="panel">
+      <h2>Sự kiện</h2>
+      <label class="hint"><input type="checkbox" id="hideSync" checked> Ẩn dòng lặp lại mỗi giây (lệch 2 bánh, định vị lại)</label>
+      <ul id="eventList"></ul>
+    </div>
+    <div class="panel">
+      <h2>Gửi lệnh</h2>
+      <div class="cmd">
+        <input type="text" id="cmdText" placeholder="$GET, $PING, $SET,CRUISE_CPS,450 …" aria-label="Lệnh gửi xe">
+        <button id="btnSend" disabled>Gửi</button>
+      </div>
+      <p class="hint">Mỗi lệnh một dòng. $SET chỉ được khi xe đang chờ, không được khi đang chạy.</p>
+    </div>
+    <div class="panel">
+      <h2>Tham số trên xe</h2>
+      <button id="btnGet" disabled>Đọc tham số</button>
+      <table id="params"><tbody><tr><td class="hint">Bấm Đọc tham số khi đã kết nối.</td></tr></tbody></table>
+      <details>
+        <summary>Thông số bánh dùng để tính (chỉ cho trang này)</summary>
+        <div class="settings">
+          <label>Xung/mm trái <input type="number" step="0.001" id="setCpmL" class="num"></label>
+          <label>Xung/mm phải <input type="number" step="0.001" id="setCpmR" class="num"></label>
+          <label>Khoảng cách 2 bánh (mm) <input type="number" step="0.5" id="setTrack" class="num"></label>
+        </div>
+        <p class="hint">Cấu hình của xe là 5,666 xung/mm bên trái, 5,124 bên phải, hai bánh cách nhau 90 mm. Dùng để đổi CPS ra mm/s và tính tốc độ quay từ encoder.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<script src="route_link.js"></script>
+<script src="xe_mau.js"></script>
+<script>
+'use strict';
+// ---------------------------------------------------------------- constants (include/map_config.h)
+const MAP = {
+  w: 1800, h: 1200, robotL: 130, robotW: 100,
+  forbidden: [600, 0, 1200, 600],
+  startZone: [0, 600], finishZone: [1200, 1800],
+  route: [[300, -65], [120, 390], [605, 915], [1600, 570], [1600, -100]],
+  fixed: [[1,50,150],[2,550,250],[3,300,350],[4,550,450],[5,50,550],[6,50,750],[7,350,900],
+          [8,450,1150],[9,650,750],[10,750,650],[11,850,1000],[12,950,650],[13,1150,1150]],
+  possible: [[14,1250,850],[15,1450,450],[16,1450,150],[17,1750,250]],
+  box: 100,
+};
+// VL53L0X mounts (test_static_route.cpp): forward, left of the centre (mm), yaw (deg, + left).
+const MOUNTS = [[45, 25, 35.43], [45, 25, 0], [45, -25, 0], [45, -25, -35.43]];
+const RAD = Math.PI / 180;
+const WINDOW_MS = 20000;
+// The header is sent at START. A user may join while the route is already running.
+const routeColumns = 'TIME_MS,X_MM,Y_MM,YAW_DEG,WAYPOINT,LEFT_SPEED,RIGHT_SPEED,HEADING_ERROR,CROSS_TRACK_ERROR,TARGET_CPS_L,TARGET_CPS_R,PWM_L,PWM_R,PHASE,ACTUAL_CPS_L,ACTUAL_CPS_R,S_MM,OFFSET_MM,RANGE0,RANGE1,RANGE2,RANGE3'.split(',');
+
+// ---------------------------------------------------------------- settings
+const settings = { cpmL: 5.666, cpmR: 5.124, track: 90, baud: '38400' };
+try {
+  const saved = JSON.parse(localStorage.getItem('xe_live_settings') || '{}');
+  for (const key of ['cpmL', 'cpmR']) settings[key] = Number(saved[key] || saved.cpm) > 0 ? Number(saved[key] || saved.cpm) : settings[key];
+  if (Number(saved.track) > 0) settings.track = Number(saved.track);
+  if (['9600', '38400', '115200'].includes(saved.baud)) settings.baud = saved.baud;
+} catch {}
+function saveSettings() { try { localStorage.setItem('xe_live_settings', JSON.stringify(settings)); } catch (e) {} }
+
+// ---------------------------------------------------------------- data model
+let raw = [];            // every received line, for "Lưu log"
+let runs = [];           // one object per #ROUTE_STARTED
+let idle = [];           // #LIVE samples outside a route (time = firmware ms)
+let lastLive = null;     // newest #LIVE sample
+let devState = null, fw = {}, params = new Map(), deviceEvents = [];
+let viewRun = -1;        // index into runs; -1 = newest
+let cursor = null;       // CSV index in the viewed run; null = follow the newest sample
+let dirty = true;
+
+function newRun(n) {
+  const r = { n, path: [], cols: null, csv: [], live: [], events: [], obstacles: [], sum: {}, ended: false, sync: null };
+  runs.push(r);
+  if (viewRun !== -1) viewRun = -1;
+  cursor = null;
+  return r;
+}
+function currentRun() { return runs.length ? runs[runs.length - 1] : null; }
+function shownRun() { return viewRun === -1 ? currentRun() : runs[viewRun] || null; }
+const num = (s) => { const v = parseFloat(s); return Number.isFinite(v) ? v : NaN; };
+
+function addEvent(run, ev) {
+  (run ? run.events : deviceEvents).push(ev);
+  if (deviceEvents.length > 400) deviceEvents.splice(0, deviceEvents.length - 400);
+}
+
+function parseLine(line) {
+  if (!line) return;
+  if (!/^[#0-9A-Z$-]/.test(line)) { badLine(); raw.push(line); return; }
+  ++goodLines;
+  raw.push(line);
+  const f = line.split(',');
+  const tag = f[0];
+  let run = currentRun();
+  if (/^\d/.test(line)) {                                  // CSV sample of a running route
+    if (!run) run = newRun(0);
+    if (!run.cols && f.length === routeColumns.length) run.cols = routeColumns;
+    if (!run.cols) return;
+    if (f.length !== run.cols.length) { badLine(); return; }  // cut or merged line (lost bytes)
+    const o = {};
+    run.cols.forEach((c, i) => { o[c] = c === 'PHASE' ? f[i] : num(f[i]); });
+    o.t = o.TIME_MS;
+    if (!Number.isFinite(o.t)) return;
+    // test_lotrinh.cpp restarts the clock after the encoder test: keep only the route part.
+    if (run.csv.length && o.t < run.csv[run.csv.length - 1].t - 50) { run.csv = []; run.live = []; }
+    run.csv.push(o);
+    dirty = true;
+    return;
+  }
+  if (tag === 'TIME_MS') { if (!run) run = newRun(0); run.cols = f; return; }
+  if (tag[0] !== '#') return;
+  const t = run ? lastRunTime(run) : null;
+  switch (tag) {
+    case '#MAP_EMPTY': addEvent(null, {cls: 'info', text: 'Xe chưa lưu bản đồ.'}); break;
+    case '#MAP_BEGIN':
+      run = newRun(parseInt(f[1], 10) || 1); run.archive = true;
+      run.expectedPoints = num(f[2]);
+      addEvent(run, {cls: 'info', text: 'Đang đọc bản đồ đã lưu'}); break;
+    case '#MAP_PT': {
+      if (!run || !run.archive || f.length < 9) return;
+      const v = f.map(num);
+      if (!v.slice(1, 5).every(Number.isFinite)) return;
+      run.csv.push({t: v[1], TIME_MS: v[1], X_MM: v[2], Y_MM: v[3], YAW_DEG: v[4],
+        RANGE0: v[5], RANGE1: v[6], RANGE2: v[7], RANGE3: v[8], PWM_L: v[9], PWM_R: v[10],
+        ACTUAL_CPS_L: v[11], ACTUAL_CPS_R: v[12], TARGET_CPS_L: v[13], TARGET_CPS_R: v[14],
+        CROSS_TRACK_ERROR: v[15], PHASE: f[16] || '–', WAYPOINT: v[17]});
+      break;
+    }
+    case '#MAP_OBS':
+      if (run && run.archive) run.obstacles.push({id: f[1], kind: f[2], x: num(f[3]), y: num(f[4])});
+      break;
+    case '#MAP_RESULT':
+      if (run && run.archive) Object.assign(run.sum, {STOP_REASON: f[1], TOTAL_TIME_MS: f[2], TOTAL_DISTANCE_MM: f[3],
+        GOAL_ERROR_MM: f[4], MAX_CROSS_TRACK_ERROR_MM: f[5], FINAL_YAW_DEG: f[6],
+        result: /^(GOAL_REACHED|GOAL_NEAR|ROUTE_END)$/.test(f[1]) ? 'ROUTE_FINISHED' :
+          /^(MANUAL_SW1|REMOTE_STOP)$/.test(f[1]) ? 'ROUTE_STOPPED' : 'ROUTE_FAULT'});
+      break;
+    case '#MAP_END':
+      if (run && run.archive) {
+        run.ended = true;
+        const complete = run.csv.length === run.expectedPoints;
+        addEvent(run, {cls: complete ? 'ok' : 'warn',
+          text: 'Bản đồ đã nhận ' + run.csv.length + '/' + run.expectedPoints + ' điểm.'});
+      }
+      break;
+    case '#SENSORS': {
+      if (f.length !== 9) { badLine(); return; }
+      const ms = performance.now();
+      const sample = {ms, encL: num(f[1]), encR: num(f[2]), gyro: num(f[4]),
+                      r: f.slice(5).map(num), t: ms};
+      if (run && !run.ended && !run.archive && devState === 'RUN_ROUTE') {
+        sample.t = lastRunTime(run);
+        run.live.push(sample);
+      } else {
+        idle.push(sample);
+        if (idle.length > 4000) idle.splice(0, 1000);
+      }
+      lastLive = sample;
+      dirty = true;
+      return;
+    }
+    case '#LIVE': {
+      if (f.length < 16) { badLine(); return; }
+      const s = {
+        ms: num(f[1]), runMs: num(f[2]), state: f[3], encL: num(f[4]), encR: num(f[5]),
+        cpsL: num(f[6]), cpsR: num(f[7]), gyro: num(f[8]), gyroYaw: num(f[9]),
+        pwmL: num(f[10]), pwmR: num(f[11]), r: [num(f[12]), num(f[13]), num(f[14]), num(f[15])],
+      };
+      lastLive = s; devState = s.state;
+      if (s.runMs >= 0 && run && !run.ended) { s.t = s.runMs; run.live.push(s); }
+      else { s.t = s.ms; idle.push(s); if (idle.length > 4000) idle.splice(0, 1000); }
+      dirty = true;
+      return;
+    }
+    case '#HELLO': fw.hello = f.slice(1).join(','); addEvent(null, { cls: 'info', text: line }); break;
+    case '#MODE': fw.mode = f[1]; break;
+    case '#LOTRINH': fw.lotrinh = f.slice(1).join(' '); break;
+    case '#ROUTE_STARTED': run = newRun(parseInt(f[1], 10) || runs.length + 1); devState = 'RUN_ROUTE';
+      addEvent(run, { t: 0, cls: 'ok', text: 'Bắt đầu lượt ' + run.n }); break;
+    case '#PATH_SEG': if (run) {
+      const [i, x0, y0, h0, len, radius] = f.slice(1).map(num);
+      run.path[i] = { x0, y0, h0: h0 * RAD, len, k: radius ? 1 / radius : 0 };
+    } break;
+    case '#WARN': addEvent(run, { t: num(f[2]), x: num(f[3]), y: num(f[4]), cls: 'warn', kind: 'warn', text: 'Cảnh báo ' + f[1] }); break;
+    case '#BOOST': addEvent(run, { t: num(f[2]), cls: 'info', kind: 'boost',
+      text: (f[1] === '1' ? 'Bật tăng tốc' : 'Tắt tăng tốc') + ' (lệch ' + f[4] + '°, ' + f[5] + ' mm)' }); break;
+    case '#ENC_TEST': {
+      const res = f[1];
+      if (run) run.encTest = line;
+      const txt = res === 'START' ? 'Test encoder: bắt đầu' :
+        'Test encoder: ' + (res === 'PASS' ? 'ĐẠT' : 'KHÔNG ĐẠT') + ' ' + f[2] + ' (trái ' + f[4] + '/' + f[10] + ', phải ' + f[6] + '/' + f[12] + ' xung)';
+      addEvent(run, { t, cls: res === 'FAIL' ? 'fault' : res === 'PASS' ? 'ok' : 'info', text: txt });
+      break;
+    }
+    case '#WAYPOINT_START': case '#WAYPOINT_END':
+      if (tag === '#WAYPOINT_END' && run) addEvent(run, { t: num(f[2]), x: num(f[5]), y: num(f[6]), cls: 'info', kind: 'node', text: 'Qua nút N' + f[1] });
+      break;
+    case '#SYNC': if (run) run.sync = num(f[1]); if (!document.getElementById('hideSync').checked) addEvent(run, { t, text: 'Lệch 2 bánh ' + f[1] + ' mm' }); break;
+    case '#OBSTACLE': if (run) {
+      const o = { id: f[1], kind: f[2], x: num(f[3]), y: num(f[4]) };
+      run.obstacles.push(o);
+      addEvent(run, { t, x: o.x, y: o.y, cls: o.kind === 'FIXED' ? '' : 'warn', text: 'Thấy vật ' + o.kind + ' #' + o.id });
+    } break;
+    case '#AVOID': addEvent(run, { t, cls: 'info', text: 'Né vật #' + f[1] + ' sang ' + (f[2] === 'LEFT' ? 'trái' : 'phải') + ' ' + f[3] + ' mm' }); break;
+    case '#AVOID_FAIL': addEvent(run, { t, cls: 'fault', text: 'Không né được vật #' + f[1] + ' (' + f[2] + ')' }); break;
+    case '#ROUTE_FINISHED': case '#ROUTE_FAULT': case '#ROUTE_STOPPED':
+      if (run) { run.ended = true; run.sum.result = tag.slice(1); }
+      devState = tag === '#ROUTE_FAULT' ? 'FAULT' : tag === '#ROUTE_FINISHED' ? 'FINISH' : 'WAIT_START';
+      break;
+    case '#TOTAL_TIME_MS': case '#TOTAL_DISTANCE_MM': case '#FINAL_X_MM': case '#FINAL_Y_MM': case '#FINAL_YAW_DEG':
+    case '#GOAL_ERROR_MM': case '#MAX_CROSS_TRACK_ERROR_MM': case '#DROPPED_SAMPLES': case '#DROPPED_EVENTS':
+    case '#MAX_CONTROL_US': case '#MAX_SYNC_MM': case '#WARN_COUNT':
+      if (run) run.sum[tag.slice(1)] = f[1];
+      break;
+    case '#FF_SCALE_PCT': if (run) run.sum.FF = 'trái ' + f[2] + ' %, phải ' + f[4] + ' %'; break;
+    case '#STOP_REASON':
+      if (run && !run.sum.STOP_REASON && run.sum.result) {
+        run.sum.STOP_REASON = f[1];
+        addEvent(run, { t, cls: run.sum.result === 'ROUTE_FINISHED' ? 'ok' : 'fault', text: 'Kết thúc: ' + f[1] });
+      } else addEvent(null, { cls: 'fault', text: 'Lỗi: ' + f[1] });
+      break;
+    case '#WAIT_START': devState = 'WAIT_START'; addEvent(null, { cls: 'info', text: 'Xe đang chờ SW1' }); break;
+    case '#FAULT': devState = 'FAULT'; break;
+    case '#CALIBRATING_GYRO': devState = 'INIT'; addEvent(null, { cls: 'info', text: 'Đang hiệu chuẩn gyro, để xe đứng yên' }); break;
+    case '#STATE': devState = f[1]; break;
+    case '#PONG': {
+      devState = f[1];
+      const ms = pingAt ? Math.round(performance.now() - pingAt) : null;
+      pingAt = 0; clearTimeout(pingTimer);
+      signalOk = true;
+      addEvent(null, { cls: 'ok', text: 'Xe đã trả lời' + (ms !== null ? ' sau ' + ms + ' ms' : '') + ': đọc được tín hiệu, xe đang ở trạng thái ' + f[1] });
+      hideSay();
+      break;
+    }
+    case '#PARAM': params.set(f[1], { v: f[2], lo: f[3], hi: f[4] }); renderParams(); break;
+    case '#POSE_FIX': if (!document.getElementById('hideSync').checked) addEvent(run, { t, text: 'Định vị lại bằng VL53 ' + f.slice(1).join(' ') }); break;
+    case '#CSV': case '#START_POSE': case '#PLACE': case '#RANGE_FIX': break;
+    case '#ID': case '#META': case '#D': case '#STATUS': case '#EVT': case '#LOG': break;  // Universal Telemetry (universal_monitor.html)
+    default: addEvent(run && !run.ended ? run : null, { t: run && !run.ended ? t : undefined, cls: tag === '#ERR' ? 'fault' : '', text: line });
+  }
+  dirty = true;
+}
+function lastRunTime(run) { return run.csv.length ? run.csv[run.csv.length - 1].t : 0; }
+
+let pending = '', badLines = 0, garbage = 0, bytesIn = 0, goodLines = 0;
+function badLine() { ++badLines; --goodLines; }
+function feedText(text) {
+  bytesIn += text.length;
+  // Wrong baud between the STM32 and the Bluetooth module shows up as non-text bytes.
+  for (let k = 0; k < text.length; ++k) { const c = text.charCodeAt(k); if ((c < 32 && c !== 10 && c !== 13 && c !== 9) || c === 0xfffd) ++garbage; }
+  pending += text;
+  let i;
+  while ((i = pending.indexOf('\n')) >= 0) {
+    parseLine(pending.slice(0, i).replace(/\r$/, ''));
+    pending = pending.slice(i + 1);
+  }
+  if (pending.length > 4000) pending = '';
+}
+window.feedText = feedText;  // for testing from the console
+
+// ---------------------------------------------------------------- messages
+function hideSay() { document.getElementById('msgBar').hidden = true; }
+function say(text) {
+  document.getElementById('msgText').textContent = text.replace(/\n/g, ' ');
+  document.getElementById('msgBar').hidden = false;
+  addEvent(null, { cls: 'fault', text }); dirty = true;
+}
+// ---------------------------------------------------------------- connections
+let link = null;   // { send(text), close() }
+let opening = false;
+function setConnected(name) {
+  const on = Boolean(name);
+  $('connDot').classList.toggle('on', on);
+  $('connText').textContent = on ? 'Đã kết nối ' + name : opening ? 'Đang kết nối…' : 'Chưa kết nối';
+  for (const id of ['btnDisconnect', 'btnStart', 'btnStop', 'btnSend', 'btnGet', 'btnCheck', 'btnMap']) $(id).disabled = !on;
+  for (const id of ['btnSerial', 'btnBle', 'btnDemo', 'btnOpen']) $(id).disabled = on || opening;
+}
+async function connect(ble) {
+  if (link || opening) return;
+  opening = true;
+  stopDemo();
+  setConnected(null);
+  try {
+    const opened = await RouteLink.open({
+      ble, baud: Number($('baud').value), sensors: true, onText: feedText,
+      onClose() {
+        link = null;
+        clearTimeout(pingTimer); pingAt = 0; signalOk = false;
+        pending = ''; setConnected(null); dirty = true;
+      },
+    });
+    link = opened;
+    resetData();
+    signalOk = false;
+    hideSay();
+    addEvent(null, {cls: 'ok', text: 'Đã mở ' + opened.name});
+  } catch (e) {
+    if (e.name !== 'NotFoundError') say('Chưa kết nối được. ' + e.message);
+  } finally {
+    opening = false; setConnected(link && link.name); dirty = true;
+  }
+}
+// Signal check: ask the car "$PING"; only test_lotrinh.cpp / test_static_route.cpp answer "#PONG".
+let pingAt = 0, pingTimer = null, signalOk = false;
+function checkSignal() {
+  if (!link) return;
+  pingAt = performance.now();
+  send('$PING');
+  clearTimeout(pingTimer);
+  pingTimer = setTimeout(() => {
+    if (!pingAt) return;
+    pingAt = 0;
+    const why = garbage > 20 ? 'Kiểm tra tốc độ UART giữa module và STM32.'
+      : 'Kiểm tra nguồn xe, dây TX/RX và firmware test_static_route. Đóng ứng dụng khác đang giữ module.';
+    say('Kiểm tra tín hiệu không đạt. ' + why);
+  }, 2500);
+}
+async function send(cmd) {
+  if (!link) return;
+  try { await link.send(cmd); addEvent(null, { cls: 'info', text: '› ' + cmd }); dirty = true; }
+  catch (e) { addEvent(null, { cls: 'fault', text: 'Gửi lỗi: ' + e.message }); }
+}
+
+// ---------------------------------------------------------------- path geometry
+function segPoint(g, s) {
+  if (!g.k) return [g.x0 + s * Math.cos(g.h0), g.y0 + s * Math.sin(g.h0)];
+  const h = g.h0 + g.k * s;
+  return [g.x0 + (Math.sin(h) - Math.sin(g.h0)) / g.k, g.y0 - (Math.cos(h) - Math.cos(g.h0)) / g.k];
+}
+
+// ---------------------------------------------------------------- map drawing
+const mapCv = document.getElementById('map');
+const VIEW = { x0: -60, x1: 1860, y0: -270, y1: 1250 };
+let mapT = null;
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  return d;
+}
+function drawMap(run, idx, live) {
+  const d = fitCanvas(mapCv), ctx = mapCv.getContext('2d');
+  const W = mapCv.width, H = mapCv.height;
+  const sc = Math.min(W / (VIEW.x1 - VIEW.x0), H / (VIEW.y1 - VIEW.y0));
+  const ox = (W - sc * (VIEW.x1 - VIEW.x0)) / 2, oy = (H - sc * (VIEW.y1 - VIEW.y0)) / 2;
+  const X = (x) => ox + (x - VIEW.x0) * sc, Y = (y) => H - oy - (y - VIEW.y0) * sc;
+  mapT = { X, Y, sc, ox, oy, H, d };
+  ctx.clearRect(0, 0, W, H);
+  // grid: 50 mm fine, 100 mm medium, 300 mm labelled
+  for (let g = -250; g <= 1850; g += 50) {
+    ctx.strokeStyle = g % 300 === 0 ? 'rgba(226,236,245,.16)' : g % 100 === 0 ? 'rgba(226,236,245,.08)' : 'rgba(226,236,245,.035)';
+    ctx.lineWidth = d;
+    if (g >= VIEW.x0 && g <= VIEW.x1) { ctx.beginPath(); ctx.moveTo(X(g), Y(VIEW.y0)); ctx.lineTo(X(g), Y(VIEW.y1)); ctx.stroke(); }
+    if (g >= VIEW.y0 && g <= VIEW.y1) { ctx.beginPath(); ctx.moveTo(X(VIEW.x0), Y(g)); ctx.lineTo(X(VIEW.x1), Y(g)); ctx.stroke(); }
+  }
+  ctx.fillStyle = 'rgba(159,180,200,.8)'; ctx.font = `${11 * d}px ${getComputedStyle(document.body).fontFamily}`;
+  for (let g = 0; g <= 1800; g += 300) ctx.fillText(g, X(g) + 3 * d, Y(VIEW.y0) - 4 * d);
+  for (let g = 0; g <= 1200; g += 300) ctx.fillText(g, X(VIEW.x0) + 3 * d, Y(g) - 3 * d);
+  // field outline, zones
+  ctx.strokeStyle = 'rgba(226,236,245,.7)'; ctx.lineWidth = 2 * d;
+  ctx.strokeRect(X(0), Y(MAP.h), (MAP.w) * sc, MAP.h * sc);
+  const zone = (x0, x1, label) => {
+    ctx.fillStyle = 'rgba(226,236,245,.05)'; ctx.fillRect(X(x0), Y(0), (x1 - x0) * sc, 250 * sc);
+    ctx.fillStyle = 'rgba(226,236,245,.55)'; ctx.fillText(label, X(x0) + 6 * d, Y(-250) - 6 * d);
+  };
+  zone(MAP.startZone[0], MAP.startZone[1], 'Vùng xuất phát');
+  zone(MAP.finishZone[0], MAP.finishZone[1], 'Vùng đích');
+  // forbidden area: hatched
+  const [fx0, fy0, fx1, fy1] = MAP.forbidden;
+  ctx.save(); ctx.beginPath(); ctx.rect(X(fx0), Y(fy1), (fx1 - fx0) * sc, (fy1 - fy0) * sc); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,93,115,.28)'; ctx.lineWidth = 1.5 * d;
+  for (let k = -1200; k < 1400; k += 40) { ctx.beginPath(); ctx.moveTo(X(fx0 + k), Y(fy0)); ctx.lineTo(X(fx0 + k + 600), Y(fy1)); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,93,115,.6)'; ctx.lineWidth = 1.5 * d; ctx.strokeRect(X(fx0), Y(fy1), (fx1 - fx0) * sc, (fy1 - fy0) * sc);
+  ctx.fillStyle = 'rgba(255,93,115,.8)'; ctx.fillText('Vùng cấm', X(fx0) + 6 * d, Y(fy1) + 16 * d);
+  // boxes
+  const half = MAP.box / 2;
+  for (const [id, x, y] of MAP.fixed) {
+    ctx.fillStyle = 'rgba(226,236,245,.22)'; ctx.fillRect(X(x - half), Y(y + half), MAP.box * sc, MAP.box * sc);
+    ctx.fillStyle = 'rgba(226,236,245,.75)'; ctx.fillText(id, X(x) - 5 * d, Y(y) + 4 * d);
+  }
+  ctx.setLineDash([5 * d, 4 * d]); ctx.strokeStyle = 'rgba(226,236,245,.45)'; ctx.lineWidth = 1.5 * d;
+  for (const [id, x, y] of MAP.possible) {
+    ctx.strokeRect(X(x - half), Y(y + half), MAP.box * sc, MAP.box * sc);
+    ctx.fillStyle = 'rgba(226,236,245,.5)'; ctx.fillText(id, X(x) - 6 * d, Y(y) + 4 * d);
+  }
+  ctx.setLineDash([]);
+  // finish line y = 0 inside the finish zone
+  ctx.strokeStyle = 'rgba(226,236,245,.9)'; ctx.lineWidth = 3 * d; ctx.setLineDash([10 * d, 8 * d]);
+  ctx.beginPath(); ctx.moveTo(X(MAP.finishZone[0]), Y(0)); ctx.lineTo(X(MAP.finishZone[1]), Y(0)); ctx.stroke(); ctx.setLineDash([]);
+
+  // planned route: filleted path if the car sent it, else the straight legs
+  const path = (run && run.path.filter(Boolean).length) ? run.path : null;
+  ctx.strokeStyle = getVar('--tape'); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (path) {
+    ctx.lineWidth = 5 * d; ctx.globalAlpha = 0.9; ctx.beginPath();
+    let first = true;
+    for (const g of path) {
+      if (!g) continue;
+      const n = g.k ? Math.max(8, Math.ceil(g.len / 10)) : 1;
+      for (let i = 0; i <= n; ++i) { const [x, y] = segPoint(g, g.len * i / n); if (first) { ctx.moveTo(X(x), Y(y)); first = false; } else ctx.lineTo(X(x), Y(y)); }
+    }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  } else {
+    ctx.lineWidth = 2 * d; ctx.setLineDash([8 * d, 6 * d]); ctx.beginPath();
+    MAP.route.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)));
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  MAP.route.forEach(([x, y], i) => {
+    ctx.fillStyle = getVar('--board'); ctx.strokeStyle = getVar('--tape'); ctx.lineWidth = 2 * d;
+    ctx.beginPath(); ctx.arc(X(x), Y(y), 9 * d, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = getVar('--tape');
+    ctx.fillText(i === 0 ? 'START' : i === 4 ? 'GOAL' : 'N' + i, X(x) + 12 * d, Y(y) - 10 * d);
+  });
+
+  // previous run trail (faint), viewed run trail
+  const ri = runs.indexOf(run);
+  const prev = ri > 0 ? runs[ri - 1] : null;
+  if (prev && prev.csv.length) trail(ctx, prev.csv, prev.csv.length - 1, X, Y, 'rgba(226,236,245,.28)', 2 * d);
+  if (run && run.csv.length) trail(ctx, run.csv, idx, X, Y, getVar('--chalk'), 2.5 * d);
+
+  // detected obstacles (not on the MAP)
+  if (run) for (const o of run.obstacles) {
+    if (o.kind === 'FIXED') continue;
+    ctx.strokeStyle = getVar('--fault'); ctx.lineWidth = 2 * d;
+    ctx.strokeRect(X(o.x - half), Y(o.y + half), MAP.box * sc, MAP.box * sc);
+  }
+  // event markers
+  if (run) for (const e of run.events) {
+    let x = e.x, y = e.y;
+    if (!Number.isFinite(x) && e.kind === 'boost' && run.csv.length) { const s = sampleAt(run.csv, e.t); if (s) { x = s.X_MM; y = s.Y_MM; } }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (e.kind === 'warn') {
+      ctx.fillStyle = getVar('--warn'); ctx.beginPath();
+      ctx.moveTo(X(x), Y(y) - 9 * d); ctx.lineTo(X(x) + 8 * d, Y(y) + 6 * d); ctx.lineTo(X(x) - 8 * d, Y(y) + 6 * d); ctx.closePath(); ctx.fill();
+    } else if (e.kind === 'boost') {
+      ctx.fillStyle = getVar('--tape'); ctx.beginPath(); ctx.arc(X(x), Y(y), 4 * d, 0, 7); ctx.fill();
+    }
+  }
+
+  // the car at the cursor (or its last known pose)
+  const s = run && run.csv.length ? run.csv[idx] : null;
+  if (s && Number.isFinite(s.X_MM)) {
+    const rangesNow = live ? live.r : [s.RANGE0, s.RANGE1, s.RANGE2, s.RANGE3];
+    drawCar(ctx, s.X_MM, s.Y_MM, s.YAW_DEG * RAD, rangesNow, X, Y, sc, d);
+  } else if (!run) {
+    drawCar(ctx, MAP.route[0][0], MAP.route[0][1], 90 * RAD, live ? live.r : null, X, Y, sc, d, true);
+  }
+  document.getElementById('mapEmpty').hidden = raw.length > 0;
+}
+function trail(ctx, csv, upto, X, Y, color, width) {
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+  for (let i = 0; i <= upto && i < csv.length; ++i) {
+    const p = csv[i]; if (!Number.isFinite(p.X_MM)) continue;
+    i ? ctx.lineTo(X(p.X_MM), Y(p.Y_MM)) : ctx.moveTo(X(p.X_MM), Y(p.Y_MM));
+  }
+  ctx.stroke();
+}
+function drawCar(ctx, x, y, h, ranges, X, Y, sc, d, ghost) {
+  const c = Math.cos(h), s = Math.sin(h);
+  const P = (f, l) => [X(x + f * c - l * s), Y(y + f * s + l * c)];
+  // VL53 beams
+  if (ranges) MOUNTS.forEach(([f, l, yaw], i) => {
+    const [sx, sy] = P(f, l), a = h + yaw * RAD, r = ranges[i];
+    const seen = Number.isFinite(r) && r > 0;
+    const len = seen ? r : 300;
+    const ex = X(x + f * c - l * s + len * Math.cos(a)), ey = Y(y + f * s + l * c + len * Math.sin(a));
+    ctx.strokeStyle = seen ? 'rgba(199,166,255,.95)' : 'rgba(199,166,255,.25)';
+    ctx.lineWidth = (seen ? 2 : 1) * d; ctx.setLineDash(seen ? [] : [4 * d, 4 * d]);
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke(); ctx.setLineDash([]);
+    if (seen) { ctx.fillStyle = getVar('--gyro'); ctx.beginPath(); ctx.arc(ex, ey, 3.5 * d, 0, 7); ctx.fill(); }
+  });
+  const L = MAP.robotL / 2, Wd = MAP.robotW / 2;
+  ctx.globalAlpha = ghost ? 0.45 : 1;
+  ctx.fillStyle = 'rgba(226,236,245,.18)'; ctx.strokeStyle = getVar('--chalk'); ctx.lineWidth = 2 * d;
+  ctx.beginPath(); [[L, Wd], [L, -Wd], [-L, -Wd], [-L, Wd]].forEach(([f, l], i) => { const [px, py] = P(f, l); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // wheels: left = orange, right = cyan (so the orientation is obvious)
+  const wheel = (l, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 5 * d; ctx.beginPath();
+    const [ax, ay] = P(-22, l), [bx, by] = P(22, l); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  };
+  wheel(Wd + 4, getVar('--left')); wheel(-Wd - 4, getVar('--right'));
+  // nose
+  ctx.fillStyle = getVar('--chalk'); ctx.beginPath();
+  const [n1x, n1y] = P(L + 16, 0), [n2x, n2y] = P(L - 6, 16), [n3x, n3y] = P(L - 6, -16);
+  ctx.moveTo(n1x, n1y); ctx.lineTo(n2x, n2y); ctx.lineTo(n3x, n3y); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+const varCache = {};
+function getVar(n) { return varCache[n] || (varCache[n] = getComputedStyle(document.documentElement).getPropertyValue(n).trim()); }
+
+function sampleAt(arr, t) {   // last sample with time <= t (binary search)
+  if (!arr.length) return null;
+  let lo = 0, hi = arr.length - 1;
+  if (t <= arr[0].t) return arr[0];
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (arr[m].t <= t) lo = m; else hi = m - 1; }
+  return arr[lo];
+}
+
+// ---------------------------------------------------------------- scope traces
+const traces = [0, 1, 2, 3, 4].map((i) => ({ cv: document.getElementById('c' + i), lg: document.getElementById('lg' + i) }));
+function drawTrace(tr, series, t1, opts = {}) {
+  const d = fitCanvas(tr.cv), ctx = tr.cv.getContext('2d');
+  const W = tr.cv.width, H = tr.cv.height, padL = 44 * d, padB = 16 * d, padT = 6 * d;
+  ctx.clearRect(0, 0, W, H);
+  const t0 = opts.t0 ?? t1 - WINDOW_MS;
+  let lo = Infinity, hi = -Infinity;
+  for (const s of series) for (const p of s.pts) if (p.t >= t0 && p.t <= (opts.tEnd ?? t1) && Number.isFinite(p.v)) { lo = Math.min(lo, p.v); hi = Math.max(hi, p.v); }
+  if (!Number.isFinite(lo)) { lo = opts.min ?? -1; hi = opts.max ?? 1; }
+  if (opts.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const span = Math.max(hi - lo, opts.minSpan || 1);
+  const mid = (hi + lo) / 2; lo = mid - span * 0.55; hi = mid + span * 0.55;
+  const tEnd = opts.tEnd ?? t1;
+  const X = (t) => padL + (t - t0) / (tEnd - t0) * (W - padL - 4 * d);
+  const Y = (v) => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+  ctx.font = `${10.5 * d}px ${getComputedStyle(document.body).fontFamily}`;
+  ctx.fillStyle = 'rgba(159,180,200,.9)'; ctx.strokeStyle = 'rgba(226,236,245,.08)'; ctx.lineWidth = d;
+  const step = niceStep((hi - lo) / 4);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(W, Y(v)); ctx.stroke();
+    ctx.fillText(fmt(v, step < 1 ? 1 : 0), 2 * d, Y(v) + 4 * d);
+  }
+  if (lo < 0 && hi > 0) { ctx.strokeStyle = 'rgba(226,236,245,.28)'; ctx.beginPath(); ctx.moveTo(padL, Y(0)); ctx.lineTo(W, Y(0)); ctx.stroke(); }
+  const tick = (tEnd - t0) > 40000 ? 10000 : 5000;
+  for (let s = Math.ceil(t0 / tick) * tick; s <= tEnd; s += tick) ctx.fillText((s / 1000).toFixed(0) + ' s', X(s) - 8 * d, H - 3 * d);
+  const legend = [];
+  for (const s of series) {
+    ctx.strokeStyle = s.color; ctx.lineWidth = (s.width || 1.8) * d; ctx.setLineDash(s.dash ? s.dash.map((x) => x * d) : []);
+    ctx.beginPath(); let started = false, last = null;
+    for (const p of s.pts) {
+      if (p.t < t0 - 200 || p.t > tEnd || !Number.isFinite(p.v)) { if (p.t > tEnd) break; started = started && Number.isFinite(p.v); continue; }
+      started ? ctx.lineTo(X(p.t), Y(p.v)) : ctx.moveTo(X(p.t), Y(p.v)); started = true; if (p.t <= t1) last = p;
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (s.label) legend.push(`<span style="color:${s.color}">${s.label} ${last ? fmt(last.v, s.dec ?? 0) : '–'}</span>`);
+  }
+  ctx.strokeStyle = 'rgba(233,216,166,.6)'; ctx.lineWidth = d; ctx.beginPath(); ctx.moveTo(X(t1), padT); ctx.lineTo(X(t1), H - padB); ctx.stroke();
+  tr.lg.innerHTML = legend.join(' &nbsp; ');
+}
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-6)))); const m = x / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+function fmt(v, dec = 0) { if (Math.abs(v) < 0.5 * Math.pow(10, -dec)) v = 0; return Number.isFinite(v) ? v.toLocaleString('vi-VN', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '–'; }
+
+// ---------------------------------------------------------------- render
+const $ = (id) => document.getElementById(id);
+function setText(id, text, cls) { const e = $(id); e.textContent = text; if (cls !== undefined) e.className = cls; }
+function big(id, value, unit, dec = 0) { $(id).innerHTML = `${fmt(value, dec)}<span class="unit">${unit}</span>`; }
+function encRate(cpsL, cpsR) { return (cpsR / settings.cpmR - cpsL / settings.cpmL) / settings.track / RAD; }
+
+function render() {
+  const run = shownRun();
+  const hasCsv = run && run.csv.length;
+  // timeline
+  const scrub = $('scrub');
+  if (hasCsv) {
+    scrub.max = run.csv.length - 1;
+    if (cursor === null || cursor > run.csv.length - 1) scrub.value = run.csv.length - 1;
+  } else { scrub.max = 0; scrub.value = 0; }
+  const idx = hasCsv ? (cursor === null ? run.csv.length - 1 : Math.min(cursor, run.csv.length - 1)) : -1;
+  const s = idx >= 0 ? run.csv[idx] : null;
+  const following = cursor === null && run === currentRun() && run && !run.ended && !run.archive;
+  const tNow = s ? s.t : null;
+  // live sample that matches the cursor
+  let live = null;
+  if (run && run.live.length && tNow !== null) live = sampleAt(run.live, tNow);
+  if ((!s || (!run.archive && viewRun === -1 && cursor === null && devState !== 'RUN_ROUTE')) && lastLive) live = lastLive;  // tiles and charts show the same moment
+  setText('scrubText', s ? (s.t / 1000).toFixed(1) + ' s' + (run.ended && cursor === null ? ' (hết lượt)' : '') : '–');
+  $('btnLive').disabled = cursor === null;
+
+  drawMap(run, Math.max(idx, 0), live);
+
+  // header
+  const st = devState || '';
+  const badge = $('stateBadge');
+  const names = { INIT: 'Đang hiệu chuẩn gyro', WAIT_START: 'Đang chờ SW1', RUN_ROUTE: 'Đang chạy', FINISH: 'Vừa về đích', FAULT: 'Lỗi, đã dừng' };
+  badge.textContent = names[st] || (st ? st : 'Chưa có dữ liệu');
+  badge.className = 'state-badge' + (st === 'RUN_ROUTE' ? ' run' : st === 'FAULT' ? ' fault' : '');
+  $('fwText').textContent = [fw.mode === 'IDEAL_RUN' ? 'Bản sàn trống (không VL53)' : '', fw.lotrinh ? fw.lotrinh.replace(/,/g, ' ') : ''].filter(Boolean).join('. ');
+
+  // wheels
+  const cpsL = s ? s.ACTUAL_CPS_L : live ? live.cpsL : NaN, cpsR = s ? s.ACTUAL_CPS_R : live ? live.cpsR : NaN;
+  big('cpsL', cpsL, 'CPS'); big('cpsR', cpsR, 'CPS');
+  setText('tgtL', s ? fmt(s.TARGET_CPS_L) + ' CPS' : '–'); setText('tgtR', s ? fmt(s.TARGET_CPS_R) + ' CPS' : '–');
+  setText('mmsL', fmt(s && Number.isFinite(s.LEFT_SPEED) ? s.LEFT_SPEED : cpsL / settings.cpmL) + ' mm/s'); setText('mmsR', fmt(s && Number.isFinite(s.RIGHT_SPEED) ? s.RIGHT_SPEED : cpsR / settings.cpmR) + ' mm/s');
+  setText('encL', live ? fmt(live.encL) : '–'); setText('encR', live ? fmt(live.encR) : '–');
+  const pwmL = s ? s.PWM_L : live ? live.pwmL : NaN, pwmR = s ? s.PWM_R : live ? live.pwmR : NaN;
+  setText('pwmL', fmt(pwmL) + ' / 255'); setText('pwmR', fmt(pwmR) + ' / 255');
+  $('pwmBarL').style.width = (Number.isFinite(pwmL) ? Math.min(100, Math.abs(pwmL) / 2.55) : 0) + '%';
+  $('pwmBarR').style.width = (Number.isFinite(pwmR) ? Math.min(100, Math.abs(pwmR) / 2.55) : 0) + '%';
+  // gyro
+  big('gyroRate', live ? live.gyro : NaN, '°/s', 1);
+  setText('encRate', live || s ? fmt(encRate(cpsL, cpsR), 1) + ' °/s' : '–');
+  setText('gyroYaw', live ? fmt(live.gyroYaw, 1) + '°' : '–');
+  setText('poseYaw', s ? fmt(s.YAW_DEG, 1) + '°' : '–');
+  // tracking
+  big('crossVal', s ? s.CROSS_TRACK_ERROR : NaN, 'mm lệch', 1);
+  setText('headVal', s ? fmt(s.HEADING_ERROR, 1) + '°' : '–');
+  const phases = { ENC_TEST: 'Test encoder', ALIGN: 'Xoay tại chỗ', TRACK: 'Bám đường', AVOID: 'Đang né', SETTLE: 'Dừng ở đích' };
+  setText('phaseVal', s ? (phases[s.PHASE] || s.PHASE) : '–');
+  const total = run && run.path.length ? run.path.reduce((a, g) => a + (g ? g.len : 0), 0) : NaN;
+  setText('stationVal', s ? fmt(s.S_MM) + (Number.isFinite(total) ? ' / ' + fmt(total) : '') + ' mm' : '–');
+  setText('syncVal', run && run.sync !== null ? fmt(run.sync, 1) + ' mm' : '–');
+  // ranges
+  const rr = live ? live.r : s ? [s.RANGE0, s.RANGE1, s.RANGE2, s.RANGE3] : null;
+  for (let i = 0; i < 4; ++i) { const v = rr ? rr[i] : NaN; setText('r' + i, Number.isFinite(v) && v > 0 ? fmt(v) : '–'); }
+  // summary
+  renderSummary(run);
+  // traces
+  renderTraces(run, s, live, following);
+  renderEvents(run);
+  // run selector
+  const sel = $('runSel');
+  if (sel.options.length !== runs.length + 1) {
+    sel.innerHTML = '<option value="-1">Lượt mới nhất</option>' + runs.map((r, i) => `<option value="${i}">Lượt ${r.n || i + 1}${r.sum.STOP_REASON ? ': ' + escapeHtml(r.sum.STOP_REASON) : ''}</option>`).join('');
+    sel.value = String(viewRun);
+  }
+}
+function renderTraces(run, s, live, following) {
+  let t1, csv = [], liveArr, win = {};
+  if (run && run.csv.length && s) {
+    t1 = s.t; csv = run.csv; liveArr = run.live;
+    // While the car runs: the last 20 s. A finished run or a picked moment: the whole run.
+    if (!following) win = { t0: 0, tEnd: Math.max(run.csv[run.csv.length - 1].t, 1000) };
+  } else { liveArr = idle; t1 = idle.length ? idle[idle.length - 1].t : WINDOW_MS; }
+  const P = (arr, f) => arr.map((p) => ({ t: p.t, v: f(p) }));
+  const fromCsv = csv.length > 0;
+  drawTrace(traces[0], fromCsv ? [
+    { label: 'Trái', color: getVar('--left'), pts: P(csv, (p) => p.ACTUAL_CPS_L) },
+    { label: 'Phải', color: getVar('--right'), pts: P(csv, (p) => p.ACTUAL_CPS_R) },
+    { label: 'Mục tiêu trái', color: getVar('--left'), dash: [4, 4], width: 1.2, pts: P(csv, (p) => p.TARGET_CPS_L) },
+    { label: 'Mục tiêu phải', color: getVar('--right'), dash: [4, 4], width: 1.2, pts: P(csv, (p) => p.TARGET_CPS_R) },
+  ] : [
+    { label: 'Trái', color: getVar('--left'), pts: P(liveArr, (p) => p.cpsL) },
+    { label: 'Phải', color: getVar('--right'), pts: P(liveArr, (p) => p.cpsR) },
+  ], t1, { ...win, zero: true, minSpan: 100 });
+  drawTrace(traces[1], [
+    { label: 'Trái', color: getVar('--left'), pts: fromCsv ? P(csv, (p) => p.PWM_L) : P(liveArr, (p) => p.pwmL) },
+    { label: 'Phải', color: getVar('--right'), pts: fromCsv ? P(csv, (p) => p.PWM_R) : P(liveArr, (p) => p.pwmR) },
+  ], t1, { ...win, zero: true, minSpan: 20 });
+  drawTrace(traces[2], [
+    { label: 'Gyro', color: getVar('--gyro'), dec: 1, pts: P(liveArr, (p) => p.gyro) },
+    { label: 'Encoder', color: getVar('--chalk'), dash: [5, 3], dec: 1, pts: P(liveArr, (p) => encRate(p.cpsL, p.cpsR)) },
+  ], t1, { ...win, zero: true, minSpan: 10 });
+  drawTrace(traces[3], fromCsv ? [
+    { label: 'Lệch đường mm', color: getVar('--tape'), dec: 1, pts: P(csv, (p) => p.CROSS_TRACK_ERROR) },
+    { label: 'Lệch hướng °', color: getVar('--gyro'), dec: 1, pts: P(csv, (p) => p.HEADING_ERROR) },
+  ] : [], t1, { ...win, zero: true, minSpan: 10 });
+  const rangeOf = (i) => (p) => { const v = p.r ? p.r[i] : p['RANGE' + i]; return v > 0 ? v : NaN; };
+  const rsrc = fromCsv ? csv : liveArr;
+  const rc = ['#ff8a5b', '#e9d8a6', '#c7a6ff', '#5bd1d7'];
+  drawTrace(traces[4], ['Trái chéo', 'Trái thẳng', 'Phải thẳng', 'Phải chéo'].map((label, i) => ({ label, color: rc[i], pts: P(rsrc, rangeOf(i)) })), t1, { ...win, min: 0, max: 1200, minSpan: 200 });
+}
+function renderSummary(run) {
+  const rows = $('sumRows');
+  if (!run || !run.sum.result) {
+    $('sumTitle').textContent = run ? 'Lượt ' + (run.n || '') + ' đang chạy' : 'Kết quả lượt chạy';
+    rows.innerHTML = run && run.encTest ? `<dt>Test encoder</dt><dd>${escapeHtml(run.encTest.split(',')[1])} ${escapeHtml(run.encTest.split(',')[2])}</dd>` : '<dt>Chưa có lượt nào kết thúc</dt><dd></dd>';
+    return;
+  }
+  const u = run.sum;
+  const good = u.result === 'ROUTE_FINISHED';
+  $('sumTitle').innerHTML = `Lượt ${run.n || ''}: <span class="${good ? 'good' : 'bad'}">${good ? 'về đích' : u.result === 'ROUTE_STOPPED' ? 'bị dừng' : 'lỗi'} (${escapeHtml(u.STOP_REASON || '?')})</span>`;
+  const ge = num(u.GOAL_ERROR_MM);
+  const items = [
+    ['Thời gian', u.TOTAL_TIME_MS ? (num(u.TOTAL_TIME_MS) / 1000).toFixed(1) + ' s' : '–'],
+    ['Quãng đường', u.TOTAL_DISTANCE_MM ? fmt(num(u.TOTAL_DISTANCE_MM)) + ' mm' : '–'],
+    ['Cách GOAL', Number.isFinite(ge) ? `<span class="${ge <= 12 ? 'good' : ge <= 30 ? 'meh' : 'bad'}">${fmt(ge, 1)} mm</span>` : '–'],
+    ['Lệch đường lớn nhất', u.MAX_CROSS_TRACK_ERROR_MM ? fmt(num(u.MAX_CROSS_TRACK_ERROR_MM), 1) + ' mm' : '–'],
+    ['Lệch 2 bánh lớn nhất', u.MAX_SYNC_MM ? fmt(num(u.MAX_SYNC_MM), 1) + ' mm' : '–'],
+    ['Số cảnh báo', escapeHtml(u.WARN_COUNT ?? '–')],
+    ['Motor cần so với bảng', escapeHtml(u.FF || '–')],
+    ['Mất mẫu log', escapeHtml(u.DROPPED_SAMPLES ?? '–') + ' / ' + escapeHtml(u.DROPPED_EVENTS ?? '–')],
+  ];
+  rows.innerHTML = items.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+}
+let eventsKey = '';
+function renderEvents(run) {
+  const hide = $('hideSync').checked;
+  const list = [...deviceEvents.slice(-60).map((e) => ({ ...e, dev: true })), ...(run ? run.events : [])];
+  const key = list.length + ':' + (run ? run.n : '') + ':' + hide;
+  if (key === eventsKey) return;
+  eventsKey = key;
+  const items = list.slice(-300).reverse().filter((e) => !(hide && /^(Lệch 2 bánh|Định vị lại)/.test(e.text)));
+  $('eventList').innerHTML = items.map((e) => {
+    const tt = !e.dev && Number.isFinite(e.t) ? (e.t / 1000).toFixed(1) + ' s' : '';
+    return `<li class="${e.cls || ''}"${tt ? ` data-t="${e.t}"` : ''}><span class="t">${tt}</span>${escapeHtml(e.text)}</li>`;
+  }).join('');
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function renderParams() {
+  const tb = $('params').tBodies[0];
+  tb.innerHTML = [...params].map(([name, p]) => `<tr><td>${escapeHtml(name)}</td><td><input class="num" data-name="${escapeHtml(name)}" value="${escapeHtml(p.v)}" aria-label="${escapeHtml(name)}"></td><td class="range-col num">${escapeHtml(p.lo)} – ${escapeHtml(p.hi)}</td><td><button data-set="${escapeHtml(name)}">Gửi</button></td></tr>`).join('');
+}
+
+// ---------------------------------------------------------------- UI wiring
+$('baud').value = settings.baud;
+$('baud').addEventListener('change', (e) => { settings.baud = e.target.value; saveSettings(); });
+for (const [id, key] of [['setCpmL','cpmL'], ['setCpmR','cpmR']]) {
+  $(id).value = settings[key];
+  $(id).addEventListener('change', event => {
+    const v = Number(event.target.value);
+    if (v > 0) { settings[key] = v; saveSettings(); dirty = true; }
+  });
+}
+$('setTrack').value = settings.track;
+$('setTrack').addEventListener('change', (e) => { const v = parseFloat(e.target.value); if (v > 0) { settings.track = v; saveSettings(); dirty = true; } });
+$('btnSerial').addEventListener('click', () => connect(false));
+$('btnBle').addEventListener('click', () => connect(true));
+$('btnDisconnect').addEventListener('click', async () => { if (link) await link.close(); });
+$('btnStart').addEventListener('click', () => send('$START'));
+$('btnStop').addEventListener('click', () => send('$STOP'));
+$('btnMap').addEventListener('click', () => send('$MAP'));
+$('btnGet').addEventListener('click', () => send('$GET'));
+$('btnCheck').addEventListener('click', checkSignal);
+$('btnSend').addEventListener('click', () => { const v = $('cmdText').value.trim(); if (v) { send(v.startsWith('$') ? v : '$' + v); $('cmdText').value = ''; } });
+$('cmdText').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnSend').click(); });
+$('params').addEventListener('click', (e) => {
+  const name = e.target.dataset && e.target.dataset.set; if (!name) return;
+  const inp = $('params').querySelector(`input[data-name="${CSS.escape(name)}"]`);
+  if (inp) send(`$SET,${name},${inp.value.trim()}`);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && link) send('$STOP'); });
+$('btnSave').addEventListener('click', async () => {
+  const text = raw.join('\r\n') + '\r\n';
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  const filename = `xe_log_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`;
+  // Opened through a claude.ai link: the page may only save through the viewer's downloads.
+  if (window.claude && typeof window.claude.use === 'function') {
+    try {
+      const dl = await window.claude.use('downloads');
+      if (dl) { await dl.save({ filename, data: text }); return; }
+    } catch (e) { say('Không lưu được log: ' + (e && e.message ? e.message : e)); return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = filename;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('btnOpen').addEventListener('click', () => $('fileOpen').click());
+$('fileOpen').addEventListener('change', async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  if (link) return;
+  stopDemo(); resetData(); feedText((await file.text()) + '\n'); e.target.value = '';
+  addEvent(null, { cls: 'info', text: 'Đã mở log ' + file.name });
+  dirty = true;
+});
+$('btnClear').addEventListener('click', () => { stopDemo(); resetData(); dirty = true; });
+let demoTimer = null;
+function stopDemo() { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; $('btnDemo').textContent = 'Xem dữ liệu mẫu'; } }
+$('btnDemo').addEventListener('click', async () => {
+  if (demoTimer) { stopDemo(); return; }
+  if (link) return;
+  const text = window.XeMau;
+  resetData();
+  addEvent(null, { cls: 'info', text: 'Đang phát dữ liệu mẫu: mô phỏng trên máy tính, không phải xe thật' });
+  const lines = text.split(/\r?\n/);
+  let i = 0;
+  $('btnDemo').textContent = 'Dừng phát mẫu';
+  demoTimer = setInterval(() => {
+    for (let n = 0; n < 14 && i < lines.length; ++n) feedText(lines[i++] + '\n');
+    if (i >= lines.length) stopDemo();
+  }, 40);
+});
+function resetData() { badLines = 0; goodLines = 0; raw = []; runs = []; idle = []; lastLive = null; devState = null; fw = {}; deviceEvents = []; viewRun = -1; cursor = null; pending = ''; eventsKey = ''; params.clear(); renderParams(); }
+$('scrub').addEventListener('input', (e) => { const run = shownRun(); const v = +e.target.value; cursor = run && v >= run.csv.length - 1 && !run.ended ? null : v; dirty = true; });
+$('btnLive').addEventListener('click', () => { cursor = null; viewRun = -1; $('runSel').value = '-1'; dirty = true; });
+$('runSel').addEventListener('change', (e) => { viewRun = +e.target.value; cursor = null; eventsKey = ''; dirty = true; });
+$('hideSync').addEventListener('change', () => { eventsKey = ''; dirty = true; });
+$('eventList').addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-t]'); const run = shownRun(); if (!li || !run || !run.csv.length) return;
+  const t = +li.dataset.t; let best = 0;
+  run.csv.forEach((p, i) => { if (Math.abs(p.t - t) < Math.abs(run.csv[best].t - t)) best = i; });
+  cursor = best; $('scrub').value = best; dirty = true;
+});
+// map: hover shows mm, click picks the nearest trail point
+mapCv.addEventListener('mousemove', (e) => {
+  if (!mapT) return;
+  const r = mapCv.getBoundingClientRect(), d = mapT.d;
+  const px = (e.clientX - r.left) * d, py = (e.clientY - r.top) * d;
+  const x = VIEW.x0 + (px - mapT.ox) / mapT.sc, y = VIEW.y0 + (mapT.H - mapT.oy - py) / mapT.sc;
+  $('hover').textContent = `x ${fmt(x)}  y ${fmt(y)} mm`;
+});
+mapCv.addEventListener('mouseleave', () => { $('hover').textContent = ''; });
+mapCv.addEventListener('click', (e) => {
+  const run = shownRun(); if (!run || !run.csv.length || !mapT) return;
+  const r = mapCv.getBoundingClientRect(), d = mapT.d;
+  const px = (e.clientX - r.left) * d, py = (e.clientY - r.top) * d;
+  let best = -1, bd = 25 * d;
+  run.csv.forEach((p, i) => { const dd = Math.hypot(mapT.X(p.X_MM) - px, mapT.Y(p.Y_MM) - py); if (dd < bd) { bd = dd; best = i; } });
+  if (best >= 0) { cursor = best; $('scrub').value = best; dirty = true; }
+});
+window.addEventListener('resize', () => { dirty = true; });
+// once a second: received bytes/s, lost lines, wrong-baud hint
+let lastBytes = 0, lastGarbage = 0, lastGood = 0, lastBad = 0;
+setInterval(() => {
+  const rate = bytesIn - lastBytes; lastBytes = bytesIn;
+  const junk = garbage - lastGarbage; lastGarbage = garbage;
+  const good = goodLines - lastGood; lastGood = goodLines;
+  const bad = badLines - lastBad; lastBad = badLines;
+  let t = '', color = '';
+  if (link) {
+    if (junk > 20 || (bad > 2 && bad >= good)) { t = `Tín hiệu rác (${rate} byte/s): baud trong code khác baud module`; color = getVar('--fault'); }
+    else if (rate === 0) { t = 'Không có tín hiệu: kiểm tra xe đã bật, dây TX/RX, đúng firmware'; color = getVar('--warn'); }
+    else { t = `Tín hiệu tốt: ${good} dòng/s, ${rate} byte/s` + (bad ? `, ${bad} dòng hỏng` : '') + (signalOk ? ', xe trả lời lệnh' : ''); color = getVar('--ok'); }
+  }
+  $('rateText').textContent = t;
+  $('rateText').style.color = color;
+}, 1000);
+let lastFrame = 0;
+function loop(ts) {
+  if (dirty && ts - lastFrame > 50) { dirty = false; lastFrame = ts; render(); }
+  requestAnimationFrame(loop);
+}
+$('msgClose').addEventListener('click', () => { $('msgBar').hidden = true; });
+setConnected(null);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

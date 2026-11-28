@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lái xe và xem cảm biến</title>
+<style>
+:root {
+  --board: #14304f; --page: #0e2540; --panel: #173a5e; --line: rgba(226, 236, 245, 0.16);
+  --chalk: #e2ecf5; --dim: #9fb4c8; --tape: #e9d8a6; --left: #ff8a5b; --right: #5bd1d7;
+  --beam: #c7a6ff; --warn: #ffb020; --fault: #ff5d73; --ok: #7ddc8a;
+  --font: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--chalk); font: 15px/1.4 var(--font); }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; min-height: 40px; }
+button:hover:not(:disabled) { border-color: var(--chalk); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--tape); outline-offset: 2px; }
+button:disabled { opacity: 0.45; cursor: default; }
+select { background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; }
+.num { font-variant-numeric: tabular-nums; }
+header { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 21px; font-weight: 600; margin: 0 6px 0 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#sig { color: var(--dim); }
+#msg { margin: 10px 16px 0; padding: 10px 14px; border: 1px solid var(--warn); border-radius: 8px; background: rgba(255, 176, 32, .12); }
+#msg[hidden] { display: none; }
+
+/* the two modes: one switch, big */
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 14px 16px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.modes button { border: 0; border-radius: 0; min-height: 56px; font-size: 17px; background: var(--page); color: var(--dim); }
+.modes button[aria-pressed="true"] { background: var(--tape); color: #1b2a3a; font-weight: 600; }
+.modes button + button { border-left: 1px solid var(--line); }
+
+main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns: minmax(0, 1.45fr) minmax(330px, 1fr); }
+@media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+#map { width: 100%; aspect-ratio: 1920 / 1520; display: block; background: var(--board); border-radius: 12px; border: 1px solid var(--line); }
+.under { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; color: var(--dim); }
+.side { display: flex; flex-direction: column; gap: 12px; }
+
+/* driving pad */
+.pad { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(2, 64px); gap: 8px; justify-content: center; margin: 4px 0 12px; }
+.pad button { font-size: 22px; font-weight: 600; padding: 0; }
+.pad button.on { background: var(--tape); color: #1b2a3a; border-color: var(--tape); }
+.pad .w { grid-column: 2; grid-row: 1; } .pad .a { grid-column: 1; grid-row: 2; }
+.pad .s { grid-column: 2; grid-row: 2; } .pad .d { grid-column: 3; grid-row: 2; }
+.pad .stop { grid-column: 3; grid-row: 1; font-size: 13px; background: #7a2232; border-color: var(--fault); }
+.speed { display: flex; gap: 10px; align-items: center; }
+.speed input { flex: 1; accent-color: var(--tape); }
+#flags { margin-top: 8px; min-height: 22px; }
+.disabled-note { color: var(--dim); text-align: center; margin: 6px 0 12px; }
+
+/* readings */
+.vl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.vl .val { font-size: 26px; font-weight: 600; text-align: center; }
+.vl .name { font-size: 12px; color: var(--dim); text-align: center; }
+.meter { height: 8px; background: rgba(226, 236, 245, .1); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.meter > div { height: 100%; width: 0; background: var(--beam); border-radius: 4px; }
+.meter.near > div { background: var(--fault); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.wh h3 { margin: 0 0 2px; font-size: 14px; }
+.wh.l h3 { color: var(--left); } .wh.r h3 { color: var(--right); }
+.big { font-size: 28px; font-weight: 600; line-height: 1.15; }
+.unit { font-size: 13px; color: var(--dim); font-weight: 400; margin-left: 4px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0 0; }
+dt { color: var(--dim); } dd { margin: 0; text-align: right; }
+.wh.l .meter > div { background: var(--left); } .wh.r .meter > div { background: var(--right); }
+#log { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 150px; overflow: auto; }
+#raw { margin: 0; max-height: 220px; overflow: auto; font-size: 12px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; color: var(--dim); }
+#log li { padding: 2px 0; border-bottom: 1px solid rgba(226, 236, 245, .06); }
+.ok { color: var(--ok); } .bad { color: var(--fault); } .warn { color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lái tay · dieu_khien_web</h1>
+  <a style="color:var(--chalk)" href="xe_live.html">Theo dõi firmware lộ trình</a>
+  <div class="group">
+    <button id="bBle" title="Chọn module của xe chạy BLE UART">Kết nối BLE</button>
+    <button id="bHc">HC-05 Classic</button>
+    <select id="baud" aria-label="Baud"><option>38400</option><option>9600</option><option>115200</option></select>
+    <button id="bCom" title="Dây USB-UART, hoặc chọn cổng COM bằng tay">Cổng COM</button>
+    <button id="bOff" disabled>Ngắt</button>
+    <button id="bDemo" title="Không cần xe: phát dữ liệu giả để xem trang hoạt động">Xem thử (không cần xe)</button>
+  </div>
+  <span id="sig" class="num">Chưa kết nối</span>
+</header>
+<div id="msg" hidden></div>
+
+<div class="modes" role="group" aria-label="Chế độ">
+  <button id="mDrive" aria-pressed="true">Lái bằng web (W A S D)</button>
+  <button id="mHand" aria-pressed="false">Đẩy tay xem cảm biến</button>
+</div>
+
+<main>
+  <section>
+    <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
+    <div class="under">
+      <button id="bZero">Đưa vị trí về START</button>
+      <button id="bClear">Xóa vệt</button>
+      <span class="num" id="pose">x – y – mm, hướng –</span>
+    </div>
+  </section>
+
+  <section class="side">
+    <div class="panel" id="drivePanel">
+      <h2>Điều khiển</h2>
+      <div class="pad">
+        <button class="w" data-k="w" aria-label="Tiến (W)">W</button>
+        <button class="stop" id="bStop" aria-label="Dừng (Space)">Dừng</button>
+        <button class="a" data-k="a" aria-label="Quay trái (A)">A</button>
+        <button class="s" data-k="s" aria-label="Lùi (S)">S</button>
+        <button class="d" data-k="d" aria-label="Quay phải (D)">D</button>
+      </div>
+      <p class="disabled-note" id="padNote">Giữ phím W A S D (hoặc phím mũi tên, hoặc nhấn giữ nút) để chạy, thả ra là xe dừng. Space để dừng.</p>
+      <div class="speed">
+        <label for="spd">Tốc độ</label>
+        <input type="range" id="spd" min="200" max="1500" step="50" value="600">
+        <span class="num" id="spdText">600 CPS</span>
+      </div>
+      <div id="flags"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Cảm biến khoảng cách VL53L0X (mm)</h2>
+      <div class="vl num">
+        <div><div class="val" id="r0">–</div><div class="meter" id="m0"><div></div></div><div class="name">Trái chéo</div></div>
+        <div><div class="val" id="r1">–</div><div class="meter" id="m1"><div></div></div><div class="name">Trái thẳng</div></div>
+        <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">Phải thẳng</div></div>
+        <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">Phải chéo</div></div>
+      </div>
+    </div>
+
+    <div class="panel two">
+      <div class="wh l">
+        <h3>Encoder trái</h3>
+        <div class="big num" id="cL">–</div>
+        <dl class="num"><dt>Tốc độ</dt><dd id="vL">–</dd><dt>Tổng xung</dt><dd id="eL">–</dd><dt>PWM</dt><dd id="pL">–</dd></dl>
+        <div class="meter"><div id="bL"></div></div>
+      </div>
+      <div class="wh r">
+        <h3>Encoder phải</h3>
+        <div class="big num" id="cR">–</div>
+        <dl class="num"><dt>Tốc độ</dt><dd id="vR">–</dd><dt>Tổng xung</dt><dd id="eR">–</dd><dt>PWM</dt><dd id="pR">–</dd></dl>
+        <div class="meter"><div id="bR"></div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>MPU6050</h2>
+      <div class="two">
+        <div><div class="big num" id="gyro">–</div><div class="unit">tốc độ quay</div></div>
+        <div><div class="big num" id="yaw">–</div><div class="unit">hướng xe (90° là hướng lên)</div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Thông báo</h2>
+      <ul id="log"></ul>
+    </div>
+
+    <div class="panel">
+      <h2>Dữ liệu xe gửi lên (xem trực tiếp, không cần lưu log)</h2>
+      <p class="num" id="rawStat" style="margin:0 0 6px;color:var(--dim)">Chưa nhận byte nào</p>
+      <pre id="raw" class="num"></pre>
+    </div>
+  </section>
+</main>
+
+<script>
+{
+'use strict';
+const $ = (id) => document.getElementById(id);
+const RAD = Math.PI / 180;
+const MAP = {
+  w: 1800, h: 1200, forbidden: [600, 0, 1200, 600],
+  route: [[300, -65], [120, 390], [605, 915], [1600, 570], [1600, -100]],
+  fixed: [[1,50,150],[2,550,250],[3,300,350],[4,550,450],[5,50,550],[6,50,750],[7,350,900],[8,450,1150],[9,650,750],[10,750,650],[11,850,1000],[12,950,650],[13,1150,1150]],
+  possible: [[14,1250,850],[15,1450,450],[16,1450,150],[17,1750,250]],
+};
+const MOUNTS = [[45, 25, 35.43], [45, 25, 0], [45, -25, 0], [45, -25, -35.43]];
+const CPM_L = 5.666, CPM_R = 5.124;  // env:dieu_khien_web
+
+let link = null, last = null, trail = [], mode = 'DRIVE', dirty = true;
+let bytes = 0, garbage = 0, good = 0, bad = 0, pingAt = 0;
+const enc = new TextEncoder();
+
+function note(text, cls = '') {
+  const li = document.createElement('li'); li.className = cls;
+  li.textContent = new Date().toLocaleTimeString('vi-VN') + '  ' + text;
+  $('log').prepend(li);
+  while ($('log').children.length > 40) $('log').lastChild.remove();
+}
+function say(text) { $('msg').textContent = text; $('msg').hidden = false; note(text, 'bad'); }
+
+// ---------------- receive
+let pending = '';
+// raw monitor: the last 40 received lines exactly as they came (control bytes shown as ·)
+const rawLines = [];
+let rawPart = '', rawDirty = false;
+function rawFeed(text) {
+  rawPart += text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/g, '·');
+  const parts = rawPart.split('\n');
+  rawPart = parts.pop();
+  if (rawPart.length > 300) { parts.push(rawPart); rawPart = ''; }   // no newline at all: garbage or wrong baud
+  for (const p of parts) { rawLines.push(p.replace(/\r$/, '')); if (rawLines.length > 40) rawLines.shift(); }
+  rawDirty = true;
+}
+function feed(text) {
+  rawFeed(text);
+  bytes += text.length;
+  for (let i = 0; i < text.length; ++i) { const c = text.charCodeAt(i); if ((c < 32 && c !== 10 && c !== 13) || c === 0xfffd) ++garbage; }
+  pending += text;
+  let i;
+  while ((i = pending.indexOf('\n')) >= 0) { line(pending.slice(0, i).replace(/\r$/, '')); pending = pending.slice(i + 1); }
+  if (pending.length > 2000) pending = '';
+}
+function line(s) {
+  if (!s) return;
+  const f = s.split(',');
+  if (f[0] === '#RC') {
+    if (f.length < 20) { ++bad; return; }
+    ++good;
+    const n = f.map(Number);
+    last = { mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
+             gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: [n[13], n[14], n[15], n[16]], tgtL: n[17], tgtR: n[18], flag: f[19] };
+    const p = trail[trail.length - 1];
+    if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
+    if (last.mode === 'DRIVE' || last.mode === 'HAND') setModeUi(last.mode, false);
+    dirty = true;
+    return;
+  }
+  if (s[0] !== '#') { ++bad; return; }
+  ++good;
+  if (f[0] === '#PONG') {
+    $('msg').hidden = true;
+    note('Xe đã trả lời sau ' + Math.round(performance.now() - pingAt) + ' ms: tín hiệu đọc được', 'ok'); pingAt = 0;
+  } else if (f[0] === '#RC_READY') note('Gyro đã hiệu chuẩn xong, xe sẵn sàng', 'ok');
+  else if (f[0] === '#RC_HELLO') {
+    if (good > 20) say('Xe vừa tự khởi động lại trong lúc đang nối: nguồn bị sụt khi motor chạy (xem cách sửa nguồn trong phần Thông báo). Để xe đứng yên 2 s cho gyro hiệu chuẩn lại.');
+    else note('Xe vừa khởi động: để xe đứng yên khoảng 2 s cho gyro hiệu chuẩn', 'warn');
+  }
+  else if (f[0] === '#RC_VL53_MASK') { const m = +f[1]; note(m === 15 ? 'Cả 4 cảm biến VL53 đều chạy' : 'VL53 hỏng: ' + [0, 1, 2, 3].filter((i) => !(m & (1 << i))).map((i) => ['trái chéo', 'trái thẳng', 'phải thẳng', 'phải chéo'][i]).join(', '), m === 15 ? 'ok' : 'bad'); }
+  else if (f[0] === '#WARN') note(f[1] === 'STALL_L' ? 'Bánh trái có PWM nhưng không quay: xe đã dừng. Thả phím để chạy lại.' : f[1] === 'STALL_R' ? 'Bánh phải có PWM nhưng không quay: xe đã dừng. Thả phím để chạy lại.' : 'Cảnh báo ' + f[1], 'warn');
+  else if (f[0] === '#MODE') note('Chế độ: ' + (f[1] === 'HAND' ? 'đẩy tay (motor đã tắt)' : 'lái bằng web'), 'ok');
+  else if (f[0] === '#ERR' && f[1] === 'CALIB') note('Xe đang hiệu chuẩn gyro, chờ 2 s rồi thử lại', 'warn');
+  else if (/^#(HELLO|ID|META|D|STATUS|EVT|LOG)$/.test(f[0])) {}  // Universal Telemetry: xem trong universal_monitor.html
+  else if (f[0] !== '#SPEED' && f[0] !== '#ACK') note(s);
+}
+
+// ---------------- connect
+function connected(name) {
+  const on = !!name;
+  $('bBle').disabled = $('bCom').disabled = $('bHc').disabled = on; $('bOff').disabled = !on;
+  if (on) {
+    note('Đã kết nối ' + name, 'ok'); setTimeout(ping, 700); sendSpeed();
+    const b0 = bytes;
+    setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) xe đã nạp dieu_khien_web.cpp và đang bật; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND. Với xe_full.cpp chiều xe → điện thoại hầu như không dùng, nên dây này có thể chưa từng được thử.'); }, 3000);
+  }
+  else { release(); note('Đã ngắt kết nối', 'warn'); }
+}
+// HC-05 = Bluetooth "Serial Port Profile". Chrome/Edge 117+ can open it straight from the page
+// (the picker lists HC-05 by name, no COM number to guess). Windows must have paired it ONCE (PIN).
+// The page remembers the port: next time it connects by itself, and reconnects if the link drops.
+const SPP = '00001101-0000-1000-8000-00805f9b34fb';
+let comPort = null, userClosed = false;
+async function openPort(port, auto) {
+  const baud = +$('baud').value;
+  try { await port.open({ baudRate: baud }); }
+  catch (e) { if (!auto) say('Không mở được: ' + e.message + '. HC-05 đã bật chưa? Đóng Serial Monitor của VS Code và app khác đang dùng cổng này.'); return false; }
+  comPort = port; userClosed = false;
+  try { localStorage.setItem('dk_auto', '1'); localStorage.setItem('dk_baud', String(baud)); } catch (e) {}
+  const info = port.getInfo ? port.getInfo() : {};
+  const dec = new TextDecoderStream(), done = port.readable.pipeTo(dec.writable).catch(() => {});
+  const reader = dec.readable.getReader(), writer = port.writable.getWriter();
+  let alive = true;
+  link = { send: (s) => writer.write(enc.encode(s)).catch(() => {}),
+           close: async () => { alive = false; try { await reader.cancel(); } catch (e) {} await done; try { writer.releaseLock(); await port.close(); } catch (e) {} } };
+  connected((info.bluetoothServiceClassId ? 'HC-05 (Bluetooth)' : 'cổng COM') + ' ' + baud);
+  (async () => {
+    try { while (alive) { const { value, done: end } = await reader.read(); if (end) break; if (value) feed(value); } } catch (e) {}
+    try { reader.releaseLock(); writer.releaseLock(); await port.close(); } catch (e) {}
+    link = null; connected(null);
+    if (!userClosed) autoReopen(port);
+  })();
+  return true;
+}
+async function autoReopen(port) {
+  note('Mất kết nối: xe tự dừng sau 0,4 s. Đang tự nối lại…', 'warn');
+  for (let k = 0; k < 15 && !userClosed && !link; ++k) {
+    $('sig').textContent = 'Đang tự nối lại… (' + (k + 1) + ')'; $('sig').className = 'warn';
+    await new Promise((r) => setTimeout(r, 2000));
+    if (await openPort(port, true)) { note('Đã tự nối lại', 'ok'); return; }
+  }
+  if (!link && !userClosed) say('Không tự nối lại được sau 30 s. Kiểm tra HC-05 còn điện (đèn nháy), rồi bấm Kết nối HC-05. Nếu lần nào motor chạy cũng ngắt: nguồn bị sụt, xem gợi ý trong Thông báo.');
+}
+async function connectHc05() {
+  if (!('serial' in navigator)) return say('Trình duyệt này không kết nối được HC-05. Dùng Chrome hoặc Edge (bản mới) trên máy tính.');
+  let port;
+  try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] }); }
+  catch (e) {
+    if (e.name === 'NotFoundError') { note('Danh sách trống? HC-05 phải được ghép đôi với Windows 1 lần (mã 1234 hoặc 0000). Sau đó chỉ cần bấm ở đây.', 'warn'); return; }
+    if (e.name === 'TypeError') return connectCom();   // old Chrome: fall back to the COM list
+    return say('Trang này không được dùng Bluetooth/cổng COM: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.');
+  }
+  await openPort(port, false);
+}
+async function connectCom() {
+  if (!('serial' in navigator)) return say('Trình duyệt này không mở được cổng COM. Dùng Chrome hoặc Edge trên máy tính.');
+  let port;
+  try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
+  catch (e) {
+    if (e.name === 'TypeError') { try { port = await navigator.serial.requestPort(); } catch (e2) { return; } }
+    else { if (e.name !== 'NotFoundError') say('Trang này không được mở cổng COM: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.'); return; }
+  }
+  await openPort(port, false);
+}
+// On page load: reopen the port used last time, without any click.
+(async () => {
+  try {
+    const b = localStorage.getItem('dk_baud'); if (b) $('baud').value = b;
+    if (!('serial' in navigator) || localStorage.getItem('dk_auto') !== '1') return;
+    const ports = await navigator.serial.getPorts();
+    if (!ports.length) return;
+    note('Đang tự kết nối lại thiết bị lần trước…');
+    if (!(await openPort(ports[ports.length - 1], true))) note('Chưa tự kết nối được (HC-05 tắt?). Bấm Kết nối HC-05.', 'warn');
+  } catch (e) {}
+})();
+const UART = [0xffe0, 0xfff0, '6e400001-b5a3-f393-e0a9-e50e24dcca9e', '49535343-fe7d-4ae5-8fa9-9fafd205e455', 0xffe5, 0x18f0];
+// BLE dropped (often: the module browns out when the motors pull current). The car stops by itself
+// 0.4 s after the last command; the page tries to reconnect for ~20 s.
+async function reconnect(dev) {
+  if (manualOff) return;
+  link = null; release();
+  note('Mất kết nối BLE: xe tự dừng sau 0,4 s. Đang thử nối lại…', 'warn');
+  $('sig').textContent = 'Đang nối lại…'; $('sig').className = 'warn';
+  for (let k = 0; k < 10; ++k) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) {}
+  }
+  connected(null);
+  say('Không nối lại được. Nếu lần nào chạy motor cũng mất kết nối thì nguồn đang bị sụt: xem gợi ý trong Thông báo.');
+  note('Gợi ý nguồn: tụ 470–1000 µF ở chân nguồn TB6612, tụ 100 µF + 0,1 µF sát chân VCC module Bluetooth, cấp module từ nguồn 5 V ổn áp (không lấy thẳng từ pin motor), dây GND to và ngắn, tụ 0,1 µF hàn ngang 2 cực mỗi motor.', 'warn');
+}
+async function connectBle() {
+  if (!navigator.bluetooth) return say('Trình duyệt này không có Bluetooth. Dùng Chrome hoặc Edge trên máy tính và bật Bluetooth.');
+  let dev;
+  try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: UART }); }
+  catch (e) { if (e.name !== 'NotFoundError') say('Không mở được Bluetooth trong trang này: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.'); return; }
+  try { await openBle(dev); }
+  catch (e) { say('Không kết nối được BLE: ' + e.message + '. Tắt app điện thoại đang nối module, để máy gần xe rồi thử lại.'); }
+}
+async function openBle(dev) {
+  {
+    const server = await dev.gatt.connect();
+    let rx = null, tx = null;
+    for (const svc of await server.getPrimaryServices()) {
+      const cs = await svc.getCharacteristics();
+      const n = cs.find((c) => c.properties.notify || c.properties.indicate), w = cs.find((c) => c.properties.writeWithoutResponse || c.properties.write);
+      if (n && w) { rx = n; tx = w; note('Kênh BLE: dịch vụ ' + svc.uuid.slice(4, 8) + ', nhận ' + n.uuid.slice(4, 8) + ', gửi ' + w.uuid.slice(4, 8)); break; }
+    }
+    if (!rx) { dev.gatt.disconnect(); throw new Error('không có kênh truyền chữ (nếu là HC-05 thường: ghép đôi trong Windows rồi dùng Kết nối cổng COM)'); }
+    const dec = new TextDecoder();
+    if (!rx._listening) { rx._listening = true; rx.addEventListener('characteristicvaluechanged', (e) => feed(dec.decode(e.target.value, { stream: true }))); }
+    await rx.startNotifications();
+    let queue = Promise.resolve();
+    const nr = tx.properties.writeWithoutResponse;
+    link = {
+      send: (s) => (queue = queue.then(async () => { const b = enc.encode(s); for (let i = 0; i < b.length; i += 20) { const part = b.slice(i, i + 20); if (nr) await tx.writeValueWithoutResponse(part); else await tx.writeValueWithResponse(part); } }).catch(() => {})),
+      close: async () => { try { dev.gatt.disconnect(); } catch (e) {} },
+    };
+    if (!dev._listening) { dev._listening = true; dev.addEventListener('gattserverdisconnected', () => reconnect(dev)); }
+    connected('BLE ' + (dev.name || ''));
+  }
+}
+function send(cmd) { if (link) link.send(cmd + '\n'); }
+function ping() {
+  if (!link) return;
+  pingAt = performance.now(); send('$PING');
+  setTimeout(() => {
+    if (!pingAt) return; pingAt = 0;
+    say(garbage > 20 ? 'Nhận toàn ký tự rác: baud trong code (WEB_BAUD) khác baud module. Module của nhóm chạy 38400.'
+      : bytes === 0 ? 'Không nhận được gì: xe đã bật chưa, dây TX module → PA10, RX → PA9, chung GND, đã nạp dieu_khien_web.cpp chưa.'
+      : 'Có dữ liệu nhưng xe không trả lời: xe đang chạy firmware khác. Nạp dieu_khien_web.cpp.');
+  }, 2500);
+}
+$('bCom').onclick = connectCom;
+$('bHc').onclick = connectHc05;
+$('bBle').onclick = connectBle;
+let manualOff = false;
+$('bOff').onclick = async () => { manualOff = true; userClosed = true; try { localStorage.setItem('dk_auto', '0'); } catch (e) {} if (link) await link.close(); link = null; connected(null); setTimeout(() => { manualOff = false; }, 3000); };
+
+// signal quality, once a second
+let lb = 0, lg = 0, lgood = 0, lbad = 0;
+setInterval(() => {
+  const rate = bytes - lb, junk = garbage - lg, ok = good - lgood, ko = bad - lbad;
+  lb = bytes; lg = garbage; lgood = good; lbad = bad;
+  const s = $('sig');
+  if (!link) { s.textContent = 'Chưa kết nối'; s.className = ''; return; }
+  if (junk > 20 || (ko > 2 && ko >= ok)) { s.textContent = 'Tín hiệu rác: sai baud'; s.className = 'bad'; }
+  else if (!rate) { s.textContent = 'Không có tín hiệu'; s.className = 'warn'; }
+  else { s.textContent = `Tín hiệu tốt: ${ok} dòng/s`; s.className = 'ok'; }
+}, 1000);
+
+// ---------------- modes
+function setModeUi(m, tell) {
+  if (mode === m && !tell) return;
+  mode = m;
+  $('mDrive').setAttribute('aria-pressed', m === 'DRIVE'); $('mHand').setAttribute('aria-pressed', m === 'HAND');
+  document.querySelectorAll('.pad button').forEach((b) => { b.disabled = m !== 'DRIVE'; });
+  $('padNote').textContent = m === 'DRIVE' ? 'Giữ phím W A S D (hoặc phím mũi tên, hoặc nhấn giữ nút) để chạy, thả ra là xe dừng. Space để dừng.'
+    : 'Motor đã tắt. Đẩy hoặc xoay xe bằng tay, xem số đo encoder, gyro và VL53 bên dưới.';
+  if (tell) { release(); send('$MODE,' + m); }
+  dirty = true;
+}
+$('mDrive').onclick = () => setModeUi('DRIVE', true);
+$('mHand').onclick = () => setModeUi('HAND', true);
+$('bZero').onclick = () => { send('$ZERO'); trail = []; dirty = true; };
+$('bClear').onclick = () => { trail = []; dirty = true; };
+function sendSpeed() { send('$SPEED,' + $('spd').value); }
+$('spd').oninput = () => { $('spdText').textContent = $('spd').value + ' CPS (' + Math.round($('spd').value * (1 / CPM_L + 1 / CPM_R) / 2) + ' mm/s)'; };
+$('spd').onchange = sendSpeed;
+$('spd').oninput();
+
+// ---------------- driving: hold keys, the command repeats every 100 ms (car stops 0.4 s after the last one)
+const held = new Set();
+function drive() {
+  const fwd = (held.has('w') ? 1 : 0) - (held.has('s') ? 1 : 0), turn = (held.has('a') ? 1 : 0) - (held.has('d') ? 1 : 0);
+  document.querySelectorAll('.pad button[data-k]').forEach((b) => b.classList.toggle('on', held.has(b.dataset.k)));
+  return [fwd, turn];
+}
+let repeat = null;
+function update() {
+  if (mode !== 'DRIVE' || !link) { held.clear(); drive(); return; }
+  const [f, t] = drive();
+  send(`$D,${f},${t}`);
+  if ((f || t) && !repeat) repeat = setInterval(() => { const [a, b] = drive(); send(`$D,${a},${b}`); }, 100);
+  if (!f && !t && repeat) { clearInterval(repeat); repeat = null; }
+}
+function release() { held.clear(); if (repeat) { clearInterval(repeat); repeat = null; } drive(); if (link) send('$D,0,0'); }
+const KEYS = { w: 'w', a: 'a', s: 's', d: 'd', arrowup: 'w', arrowleft: 'a', arrowdown: 's', arrowright: 'd' };
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  const k = KEYS[e.key.toLowerCase()];
+  if (e.key === ' ') { e.preventDefault(); release(); send('$STOP'); return; }
+  if (!k) return;
+  e.preventDefault();
+  if (!held.has(k)) { held.add(k); update(); }
+});
+addEventListener('keyup', (e) => { const k = KEYS[e.key.toLowerCase()]; if (k && held.delete(k)) update(); });
+addEventListener('blur', release);
+document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+document.querySelectorAll('.pad button[data-k]').forEach((b) => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); held.add(k); update(); });
+  const up = () => { if (held.delete(k)) update(); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+});
+$('bStop').onclick = () => { release(); send('$STOP'); };
+
+// ---------------- drawing
+const cv = $('map');
+const V = { x0: -60, x1: 1860, y0: -270, y1: 1250 };
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function draw() {
+  const d = devicePixelRatio || 1, rc = cv.getBoundingClientRect();
+  const W = Math.round(rc.width * d), H = Math.round(rc.height * d);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const c = cv.getContext('2d');
+  const sc = Math.min(W / (V.x1 - V.x0), H / (V.y1 - V.y0)), ox = (W - sc * (V.x1 - V.x0)) / 2, oy = (H - sc * (V.y1 - V.y0)) / 2;
+  const X = (x) => ox + (x - V.x0) * sc, Y = (y) => H - oy - (y - V.y0) * sc;
+  c.clearRect(0, 0, W, H);
+  for (let g = -250; g <= 1850; g += 50) {
+    c.strokeStyle = g % 300 === 0 ? 'rgba(226,236,245,.15)' : g % 100 === 0 ? 'rgba(226,236,245,.07)' : 'rgba(226,236,245,.03)'; c.lineWidth = d;
+    c.beginPath(); c.moveTo(X(g), Y(V.y0)); c.lineTo(X(g), Y(V.y1)); c.stroke();
+    if (g <= 1250) { c.beginPath(); c.moveTo(X(V.x0), Y(g)); c.lineTo(X(V.x1), Y(g)); c.stroke(); }
+  }
+  c.font = `${11 * d}px ${getComputedStyle(document.body).fontFamily}`;
+  c.strokeStyle = 'rgba(226,236,245,.7)'; c.lineWidth = 2 * d; c.strokeRect(X(0), Y(MAP.h), MAP.w * sc, MAP.h * sc);
+  const [a0, b0, a1, b1] = MAP.forbidden;
+  c.fillStyle = 'rgba(255,93,115,.10)'; c.fillRect(X(a0), Y(b1), (a1 - a0) * sc, (b1 - b0) * sc);
+  c.fillStyle = 'rgba(255,93,115,.8)'; c.fillText('Vùng cấm', X(a0) + 6 * d, Y(b1) + 16 * d);
+  for (const [id, x, y] of MAP.fixed) { c.fillStyle = 'rgba(226,236,245,.22)'; c.fillRect(X(x - 50), Y(y + 50), 100 * sc, 100 * sc); c.fillStyle = 'rgba(226,236,245,.7)'; c.fillText(id, X(x) - 5 * d, Y(y) + 4 * d); }
+  c.setLineDash([5 * d, 4 * d]); c.strokeStyle = 'rgba(226,236,245,.4)';
+  for (const [, x, y] of MAP.possible) c.strokeRect(X(x - 50), Y(y + 50), 100 * sc, 100 * sc);
+  c.strokeStyle = 'rgba(233,216,166,.45)'; c.beginPath(); MAP.route.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); c.setLineDash([]);
+  c.fillStyle = css('--tape'); MAP.route.forEach(([x, y], i) => c.fillText(i === 0 ? 'START' : i === 4 ? 'GOAL' : 'N' + i, X(x) + 8 * d, Y(y) - 8 * d));
+  // trail
+  if (trail.length > 1) { c.strokeStyle = css('--chalk'); c.lineWidth = 2.5 * d; c.lineJoin = 'round'; c.beginPath(); trail.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); }
+  // car + beams
+  const p = last || { x: 300, y: -65, yaw: 90, r: null };
+  const h = p.yaw * RAD, co = Math.cos(h), si = Math.sin(h);
+  const P = (f, l) => [X(p.x + f * co - l * si), Y(p.y + f * si + l * co)];
+  if (p.r) MOUNTS.forEach(([f, l, yw], i) => {
+    const r = p.r[i], seen = r > 0, len = seen ? r : 250, a = h + yw * RAD;
+    const [sx, sy] = P(f, l), ex = X(p.x + f * co - l * si + len * Math.cos(a)), ey = Y(p.y + f * si + l * co + len * Math.sin(a));
+    c.strokeStyle = r === -2 ? 'rgba(255,93,115,.6)' : seen ? (r < 150 ? css('--fault') : css('--beam')) : 'rgba(199,166,255,.25)';
+    c.lineWidth = (seen ? 2 : 1) * d; c.setLineDash(seen ? [] : [4 * d, 4 * d]);
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]);
+    if (seen) { c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(ex, ey, 3.5 * d, 0, 7); c.fill(); }
+  });
+  c.globalAlpha = last ? 1 : 0.45;
+  c.fillStyle = 'rgba(226,236,245,.18)'; c.strokeStyle = css('--chalk'); c.lineWidth = 2 * d;
+  c.beginPath(); [[65, 50], [65, -50], [-65, -50], [-65, 50]].forEach(([f, l], i) => { const [px, py] = P(f, l); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.closePath(); c.fill(); c.stroke();
+  const wheel = (l, col) => { c.strokeStyle = col; c.lineWidth = 5 * d; c.beginPath(); const [ax, ay] = P(-22, l), [bx, by] = P(22, l); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke(); };
+  wheel(54, css('--left')); wheel(-54, css('--right'));
+  c.fillStyle = css('--chalk'); c.beginPath(); const [n1x, n1y] = P(81, 0), [n2x, n2y] = P(59, 16), [n3x, n3y] = P(59, -16); c.moveTo(n1x, n1y); c.lineTo(n2x, n2y); c.lineTo(n3x, n3y); c.closePath(); c.fill();
+  c.globalAlpha = 1;
+}
+function fmt(v, dec = 0) { return Number.isFinite(v) ? v.toLocaleString('vi-VN', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '–'; }
+function render() {
+  draw();
+  const L = last;
+  for (let i = 0; i < 4; ++i) {
+    const r = L ? L.r[i] : NaN;
+    $('r' + i).textContent = r === -2 ? 'hỏng' : r > 0 ? fmt(r) : '–';
+    $('r' + i).className = 'val' + (r === -2 ? ' bad' : r > 0 && r < 150 ? ' bad' : '');
+    $('m' + i).classList.toggle('near', r > 0 && r < 150);
+    $('m' + i).firstElementChild.style.width = (r > 0 ? Math.max(4, 100 - Math.min(r, 1200) / 12) : 0) + '%';
+  }
+  for (const [s, cps, encv, pwm, tgt] of [['L', 'cpsL', 'encL', 'pwmL', 'tgtL'], ['R', 'cpsR', 'encR', 'pwmR', 'tgtR']]) {
+    $('c' + s).innerHTML = L ? `${fmt(L[cps])}<span class="unit">CPS${L[tgt] ? ' / muốn ' + fmt(L[tgt]) : ''}</span>` : '–';
+    $('v' + s).textContent = L ? fmt(L[cps] / (s === 'L' ? CPM_L : CPM_R)) + ' mm/s' : '–';
+    $('e' + s).textContent = L ? fmt(L[encv]) : '–';
+    $('p' + s).textContent = L ? fmt(L[pwm]) + ' / 255' : '–';
+    $('b' + s).style.width = L ? Math.min(100, Math.abs(L[pwm]) / 2.55) + '%' : '0';
+  }
+  $('gyro').innerHTML = L ? `${fmt(L.gyro, 1)}<span class="unit">°/s</span>` : '–';
+  $('yaw').innerHTML = L ? `${fmt(L.yaw, 1)}<span class="unit">°</span>` : '–';
+  $('pose').textContent = L ? `x ${fmt(L.x)}  y ${fmt(L.y)} mm, hướng ${fmt(L.yaw, 1)}°` : 'x – y – mm, hướng –';
+  const fl = L ? L.flag : '';
+  $('flags').innerHTML = !L ? '' : fl === 'CALIB' ? '<span class="warn">Đang hiệu chuẩn gyro: để xe đứng yên 2 s</span>'
+    : fl === 'BLOCK' ? '<span class="bad">Vật phía trước gần hơn 90 mm: không cho tiến, chỉ lùi hoặc quay</span>'
+    : fl === 'STALL' ? '<span class="bad">Bánh không quay dù có PWM: đã dừng. Thả phím để chạy lại.</span>'
+    : '<span class="ok">Sẵn sàng</span>';
+}
+addEventListener('resize', () => { dirty = true; });
+(function loop() {
+  if (dirty) { dirty = false; render(); }
+  if (rawDirty) {
+    rawDirty = false;
+    const el = $('raw'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    el.textContent = rawLines.join('\n') + (rawPart ? '\n' + rawPart : '');
+    if (atEnd) el.scrollTop = el.scrollHeight;
+    $('rawStat').textContent = `Đã nhận ${bytes.toLocaleString('vi-VN')} byte, ${good.toLocaleString('vi-VN')} dòng đọc được, ${bad.toLocaleString('vi-VN')} dòng hỏng`;
+  }
+  requestAnimationFrame(loop);
+})();
+setModeUi('DRIVE', false);
+note('Bấm Kết nối BLE rồi chọn module của xe. Trang lái tay dùng firmware dieu_khien_web.');
+// Demo: a made-up car drives START -> N1 -> N2 so the page can be tried without the car.
+let demo = null;
+$('bDemo').onclick = () => {
+  if (demo) { clearInterval(demo); demo = null; $('bDemo').textContent = 'Xem thử (không cần xe)'; return; }
+  $('bDemo').textContent = 'Dừng xem thử';
+  note('Đang phát dữ liệu giả (không phải xe thật)', 'warn');
+  feed('#RC_HELLO,demo\n#RC_VL53_MASK,15\n#RC_READY\n');
+  let t = 0, x = 300, y = -65, hd = 111.6, eL = 0, eR = 0;
+  const legs = [[455, 111.6], [0, 47.3], [700, 47.3], [0, -19.1], [1000, -19.1]];
+  let leg = 0, done = 0;
+  demo = setInterval(() => {
+    t += 200;
+    const [len, target] = legs[leg];
+    let cpsL = 0, cpsR = 0, gyro = 0;
+    if (len === 0) {                       // turn in place toward the next leg
+      const err = ((target - hd + 540) % 360) - 180, step = Math.max(-20, Math.min(20, err));
+      hd += step; gyro = step * 5; cpsL = -step * 3.5; cpsR = step * 3.5;
+      if (Math.abs(err) < 1) { leg = (leg + 1) % legs.length; done = 0; }
+    } else {
+      const v = 120 + 10 * Math.sin(t / 900);   // mm/s
+      x += v * 0.2 * Math.cos(hd * RAD); y += v * 0.2 * Math.sin(hd * RAD); done += v * 0.2;
+      cpsL = v * CPM_L * 1.02; cpsR = v * CPM_R * 0.98;
+      if (done >= len) { leg = (leg + 1) % legs.length; done = 0; if (leg === 0) { x = 300; y = -65; hd = 111.6; trail = []; } }
+    }
+    eL += Math.round(cpsL * 0.2); eR += Math.round(cpsR * 0.2);
+    const r = [0, 1, 2, 3].map((i) => { const v = Math.round(420 + 330 * Math.sin(t / 1500 + i * 1.3)); return v > 1150 ? -1 : v; });
+    feed(`#RC,${t},DRIVE,${Math.round(x)},${Math.round(y)},${Math.round(hd * 10)},${eL},${eR},${Math.round(cpsL)},${Math.round(cpsR)},${Math.round(gyro * 10)},${Math.round(Math.abs(cpsL) / 14)},${Math.round(Math.abs(cpsR) / 13)},${r.join(',')},${Math.round(cpsL)},${Math.round(cpsR)},OK\r\n`);
+  }, 200);
+};
+window.__feed = feed;  // for testing
+window.__setLink = (l) => { link = l; connected('TEST'); };
+}
+</script>
+</body>
+</html>

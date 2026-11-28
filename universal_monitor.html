@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Universal Monitor</title>
+<style>
+:root {
+  --page: #0c1d30; --panel: #132c47; --panel2: #18375a; --line: rgba(226, 236, 245, .14);
+  --text: #e8eef5; --dim: #9fb3c8; --accent: #4cc3ff; --ok: #6fdc8c; --warn: #ffb020; --bad: #ff6b7d; --sim: #c792ea;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font: -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.4 var(--font); }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: #0f5b86; border-color: var(--accent); font-weight: 600; }
+button.danger { background: #6d2030; border-color: var(--bad); }
+button.on { background: #0f5b86; border-color: var(--accent); }
+select, input[type=text], input[type=search], input[type=number] { background: var(--page); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dim { color: var(--dim); }
+.mono { font-family: var(--mono); }
+/* ---- header: firmware dang chay ---- */
+header { position: sticky; top: 0; z-index: 10; background: linear-gradient(180deg, #0a1828, #0c1d30); border-bottom: 1px solid var(--line); padding: 12px 18px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.brand { font-weight: 700; font-size: 16px; }
+.brand small { display: block; font-weight: 400; color: var(--dim); font-size: 12px; }
+#fwBanner { flex: 1; min-width: 260px; display: flex; gap: 12px; align-items: center; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
+#fwBanner .lbl { color: var(--dim); font-size: 12px; }
+#fwSrc { font-family: var(--mono); font-size: 18px; font-weight: 700; color: var(--accent); }
+#fwTitle { font-size: 13px; }
+.badge { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
+.badge.ok { border-color: var(--ok); color: var(--ok); } .badge.warn { border-color: var(--warn); color: var(--warn); }
+.badge.bad { border-color: var(--bad); color: var(--bad); } .badge.sim { border-color: var(--sim); color: var(--sim); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #55687c; display: inline-block; }
+.dot.open { background: var(--ok); box-shadow: 0 0 0 3px rgba(111, 220, 140, .2); }
+.dot.connecting, .dot.lost { background: var(--warn); }
+main { display: grid; gap: 14px; padding: 14px 18px 28px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+#conn { grid-column: span 4; } #inspector { grid-column: span 8; }
+#dash { grid-column: span 12; } #special { grid-column: span 12; }
+#charts { grid-column: span 7; } #rawPanel { grid-column: span 5; }
+@media (max-width: 1100px) { #conn, #inspector, #charts, #rawPanel { grid-column: span 12; } }
+@media (max-width: 600px) { main { padding: 12px 16px; } header { padding: 10px 16px; } }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0; }
+.kv dt { color: var(--dim); } .kv dd { margin: 0; text-align: right; font-family: var(--mono); overflow-wrap: anywhere; }
+#msg { margin: 12px 18px 0; padding: 10px 14px; border-radius: 9px; border: 1px solid var(--warn); background: rgba(255, 176, 32, .1); display: none; }
+#msg.show { display: block; } #msg.err { border-color: var(--bad); background: rgba(255, 107, 125, .1); }
+/* ---- dashboard ---- */
+.group { margin-bottom: 12px; }
+.group h3 { font-size: 12px; color: var(--dim); margin: 0 0 6px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.card { background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; min-width: 0; }
+.card .k { font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .v { font-family: var(--mono); font-size: 21px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .u { font-size: 12px; color: var(--dim); margin-left: 4px; font-family: var(--font); font-weight: 400; }
+.card.invalid .v { color: var(--warn); font-size: 16px; } .card.stale { opacity: .45; }
+.card.text .v { font-size: 15px; }
+.empty { color: var(--dim); padding: 10px 0; }
+/* ---- charts ---- */
+.chart { margin-bottom: 12px; }
+.chart canvas { width: 100%; height: 130px; display: block; background: var(--page); border-radius: 8px; border: 1px solid var(--line); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; font-size: 12px; }
+.legend label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+.legend i { width: 10px; height: 3px; display: inline-block; border-radius: 2px; }
+/* ---- raw ---- */
+#raw { height: 430px; overflow: auto; background: #08131f; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#raw .tx { color: var(--accent); } #raw .data, #raw .meta { color: #9ad1ff; } #raw .id { color: var(--ok); }
+#raw .status, #raw .event { color: #f5d77a; } #raw .log { color: var(--warn); } #raw .corrupt { color: var(--bad); text-decoration: line-through; }
+#raw .legacy { color: #b9c7d6; } #raw .text { color: var(--text); } #raw .ts { color: #5f7690; }
+/* ---- inspector ---- */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 800px) { .cols { grid-template-columns: 1fr; } }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+td, th { padding: 3px 5px; border-bottom: 1px solid var(--line); text-align: left; }
+th { color: var(--dim); font-weight: 600; }
+.scroll { max-height: 260px; overflow: auto; }
+.ev-error { color: var(--bad); } .ev-warn { color: var(--warn); } .ev-info { color: var(--text); } .ev-debug { color: var(--dim); }
+/* ---- special ---- */
+#special:empty { display: none; }
+.sp-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 900px) { .sp-grid { grid-template-columns: 1fr; } }
+canvas.map { width: 100%; aspect-ratio: 3 / 2; background: #14304f; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; margin: 8px 0; }
+.pad button { height: 54px; font-size: 18px; font-weight: 700; }
+.tof { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tof .card .bar { height: 6px; background: rgba(255,255,255,.08); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.tof .card .bar div { height: 100%; background: var(--accent); width: 0; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.keys button { min-width: 44px; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="lock" style="position:fixed;inset:0;z-index:50;background:var(--page);display:flex;align-items:center;justify-content:center;padding:16px">
+  <form id="lockForm" class="panel" style="max-width:360px;width:100%">
+    <h2>Universal Monitor</h2>
+    <p class="dim" style="margin:0 0 12px">Nhập mã để xem trạng thái xe.</p>
+    <input type="password" id="lockCode" inputmode="numeric" placeholder="Mã 4 số" autocomplete="current-password" style="width:100%;margin-bottom:10px" aria-label="Mã truy cập">
+    <button class="primary" style="width:100%">Vào</button>
+    <p id="lockErr" style="color:var(--bad);margin:8px 0 0" hidden>Mã không đúng.</p>
+  </form>
+</div>
+<header>
+  <div class="brand">Universal Monitor<small>STM32 · Universal Telemetry UT1</small></div>
+  <div id="fwBanner" aria-live="polite">
+    <span class="dot" id="dot"></span>
+    <div style="min-width:0">
+      <div class="lbl">Đang chạy</div>
+      <div id="fwSrc">—</div>
+      <div id="fwTitle" class="dim">Chưa kết nối</div>
+    </div>
+    <div class="row" style="margin-left:auto">
+      <span class="badge" id="fwState">—</span>
+      <span class="badge sim" id="simBadge" hidden>MÔ PHỎNG</span>
+    </div>
+  </div>
+</header>
+<div id="msg" role="status"></div>
+<main>
+  <section class="panel" id="conn">
+    <h2>Kết nối</h2>
+    <div class="row">
+      <button class="primary" id="btnBle" title="Module UART-BLE (GATT) của xe">Kết nối BLE</button>
+      <button id="btnSerial" title="Dây USB–UART hoặc cổng Bluetooth Classic đã ghép đôi">Kết nối Serial</button>
+      <select id="baud" aria-label="Baud cổng Serial">
+        <option value="38400" selected>38400 (chuẩn dự án)</option><option value="115200">115200</option>
+        <option value="9600">9600</option><option value="57600">57600</option><option value="19200">19200</option>
+      </select>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnReconnect" disabled>Kết nối lại</button>
+      <button class="danger" id="btnClose" disabled>Ngắt kết nối</button>
+      <select id="simSel" aria-label="Chọn dữ liệu mô phỏng"></select>
+      <button id="btnSim" title="Thử giao diện khi chưa bật xe (dữ liệu gắn nhãn MÔ PHỎNG)">Mô phỏng</button>
+    </div>
+    <dl class="kv">
+      <dt>Trạng thái</dt><dd id="cState">Chưa kết nối</dd>
+      <dt>Thiết bị</dt><dd id="cName">—</dd>
+      <dt>Loại kết nối</dt><dd id="cKind">—</dd>
+      <dt>Firmware</dt><dd id="cFw">—</dd>
+      <dt>Phiên bản</dt><dd id="cVer">—</dd>
+      <dt>Baud UART (xe)</dt><dd id="cBaud">—</dd>
+      <dt>Thời gian kết nối</dt><dd id="cUp">—</dd>
+      <dt>Gói cuối</dt><dd id="cLast">—</dd>
+    </dl>
+    <div class="row">
+      <input type="text" id="cmd" placeholder="Lệnh gửi xe, vd $PING" style="flex:1;min-width:0" aria-label="Lệnh gửi xe">
+      <button id="btnSend" disabled>Gửi</button>
+    </div>
+    <p class="dim" id="cmdHint" style="font-size:12px;margin:6px 0 0">Web không tự gửi lệnh tới firmware chưa nhận diện.</p>
+  </section>
+
+  <section class="panel" id="inspector">
+    <h2>Firmware Inspector</h2>
+    <div class="cols">
+      <div>
+        <dl class="kv" id="insKv"></dl>
+        <h2 style="margin-top:12px">Thống kê đường truyền</h2>
+        <dl class="kv" id="insStats"></dl>
+      </div>
+      <div>
+        <h2>Sự kiện · cảnh báo · lỗi gần nhất</h2>
+        <div class="scroll"><table><tbody id="insEvents"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="dash">
+    <h2>Dashboard <span class="dim" style="text-transform:none;letter-spacing:0" id="dashCount"></span></h2>
+    <div id="dashBody"><div class="empty">Chưa có số liệu. Thẻ thông số tự xuất hiện khi firmware gửi dữ liệu.</div></div>
+  </section>
+
+  <section class="panel" id="special"></section>
+
+  <section class="panel" id="charts">
+    <h2>Biểu đồ thời gian thực</h2>
+    <div class="row" style="margin-bottom:8px">
+      <label class="dim">Cửa sổ <select id="win"><option value="15000">15 s</option><option value="30000" selected>30 s</option><option value="60000">60 s</option><option value="180000">3 phút</option></select></label>
+      <button id="chartPause">Tạm dừng</button>
+    </div>
+    <div id="chartBody"><div class="empty">Biểu đồ tự tạo cho mỗi nhóm số liệu dạng số.</div></div>
+  </section>
+
+  <section class="panel" id="rawPanel">
+    <h2>Raw Data Monitor</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button id="rawPause">Tạm dừng</button>
+      <button id="rawClear">Xóa màn hình</button>
+      <input type="search" id="rawSearch" placeholder="Tìm…" style="flex:1;min-width:90px" aria-label="Tìm trong dữ liệu thô">
+      <select id="rawFilter" aria-label="Lọc loại dòng">
+        <option value="">Tất cả</option><option value="data">Dữ liệu (#D, CSV, cũ)</option><option value="status">Trạng thái/sự kiện</option>
+        <option value="log">Log/cảnh báo/lỗi</option><option value="text">Serial.print / chưa nhận diện</option>
+        <option value="corrupt">Lỗi checksum</option><option value="tx">Lệnh đã gửi</option>
+      </select>
+    </div>
+    <div id="raw" aria-label="Dữ liệu thô"></div>
+    <div class="row" style="margin-top:8px">
+      <span class="dim" id="rawInfo"></span>
+      <span style="margin-left:auto"></span>
+      <button id="expTxt">TXT</button><button id="expCsv">CSV</button><button id="expJson">JSON</button>
+    </div>
+  </section>
+</main>
+<script src="ut_protocol.js"></script>
+<script src="ut_transport.js"></script>
+<script src="ut_sim.js"></script>
+<script src="ut_monitor.js"></script>
+</body>
+</html>
