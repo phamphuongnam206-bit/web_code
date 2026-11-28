@@ -329,7 +329,7 @@ async function reconnect(dev) {
   $('sig').textContent = 'Đang nối lại…'; $('sig').className = 'warn';
   for (let k = 0; k < 10; ++k) {
     await new Promise((r) => setTimeout(r, 2000));
-    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) {}
+    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) { try { dev.gatt.disconnect(); } catch (_) {} }
   }
   connected(null);
   say('Không nối lại được. Nếu lần nào chạy motor cũng mất kết nối thì nguồn đang bị sụt: xem gợi ý trong Thông báo.');
@@ -340,8 +340,17 @@ async function connectBle() {
   let dev;
   try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: UART }); }
   catch (e) { if (e.name !== 'NotFoundError') say('Không mở được Bluetooth trong trang này: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.'); return; }
-  try { await openBle(dev); }
-  catch (e) { say('Không kết nối được BLE: ' + e.message + '. Tắt app điện thoại đang nối module, để máy gần xe rồi thử lại.'); }
+  // Module hay ngat ngay sau khi noi ("GATT Server is disconnected"): bo ket noi do dang (neu khong,
+  // trinh duyet van giu module, bieu tuong Bluetooth tren tab van sang) roi thu lai, toi da 3 lan.
+  for (let k = 0; k < 3; ++k) {
+    try { await openBle(dev); return; }
+    catch (e) {
+      try { dev.gatt.disconnect(); } catch (_) {}
+      if (k === 2) { say('Không kết nối được BLE: ' + e.message + '. Tắt app điện thoại / tab khác đang nối module, tắt-bật lại xe, để máy gần xe rồi thử lại.'); return; }
+      note('Nối BLE lỗi (' + e.message + '), thử lại lần ' + (k + 2) + '…', 'warn');
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
 }
 async function openBle(dev) {
   {
