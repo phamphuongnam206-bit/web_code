@@ -211,7 +211,7 @@ function line(s) {
     if (window.UTSession && trail === UTSession.trail) trail = [];  // lai tay: vet rieng, khong ghi vao vet chay that
     const n = f.map(Number);
     last = { fromRc: true, mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
-             gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: [n[13], n[14], n[15], n[16]], tgtL: n[17], tgtR: n[18], flag: f[19] };
+             gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: filterRanges([n[13], n[14], n[15], n[16]]), tgtL: n[17], tgtR: n[18], flag: f[19] };
     noteFloor(last);
     const p = trail[trail.length - 1];
     if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
@@ -410,6 +410,9 @@ setInterval(() => {
   const enc = [pick('ENC_L', 'RAW_TOTAL_L', 'TOTAL_L'), pick('ENC_R', 'RAW_TOTAL_R', 'TOTAL_R')];
   const rr = ['J8', 'J9', 'J10', 'J11'].map((k, i) => { const v = pick(k, 'RANGE' + i); return Number.isFinite(v) ? (v > 0 ? v : -1) : -1; });
   if (!Number.isFinite(x) && !enc.some(Number.isFinite) && !rr.some(v => v > 0)) return;
+  const rf = S.fields.get('RANGE0') || S.fields.get('J8'), rt = rf ? rf.t : 0;
+  if (rt !== lastRangeT) { lastRangeT = rt; rangeOut = filterRanges(rr); }  // chi loc khi co mau moi
+  rr.splice(0, 4, ...rangeOut);
   const L = {fromRc: false, mode: S.fw ? S.fw.state : '', x: Number.isFinite(x) ? x : 300, y: Number.isFinite(y) ? y : -65,
     yaw: pick('YAW_DEG', 'YAW', 'H'), encL: enc[0], encR: enc[1],
     cpsL: pick('ACTUAL_CPS_L', 'CPS_L'), cpsR: pick('ACTUAL_CPS_R', 'CPS_R'), gyro: pick('GZ', 'GYRO_RAW'),
@@ -438,6 +441,20 @@ setInterval(() => {
 // Mat san: 4 VL53 gan thap, hinh non 25 do cham san o ~13-19 cm (moi cam bien mot muc). Luc xe dung yen
 // web hoc muc san tung cam bien (trung vi 8-40 mau, <= 360 mm, it dao dong); so do o muc san (hoac xa hon,
 // toi 360 mm) = KHONG co vat: tia ve deu nhau. Vat that gan hon san (san - 30 mm) van hien do.
+// Bo loc VL53: trung vi 3 mau moi nhat tung cam bien (bo 1 lan do vot / tut le, tre toi da 1 mau).
+// -2 (hong) di thang; "khong thay vat" (-1) chi khi it nhat 2/3 mau la -1.
+const rangeHist = [[], [], [], []];
+let lastRangeT = -1, rangeOut = [-1, -1, -1, -1];
+function filterRanges(raw) {
+  return raw.map((v, i) => {
+    const h = rangeHist[i]; h.push(v); if (h.length > 3) h.shift();
+    if (v === -2) return -2;
+    const ok = h.filter(x => x > 0);
+    if (ok.length * 2 < h.length) return -1;
+    const s = ok.sort((a, b) => a - b);
+    return s.length === 2 ? Math.round((s[0] + s[1]) / 2) : s[s.length >> 1];
+  });
+}
 const FLOOR_MAX = 360, FLOOR_MARGIN = 30;
 const floorSamples = [[], [], [], []], floorMm = [0, 0, 0, 0];
 function noteFloor(L) {
