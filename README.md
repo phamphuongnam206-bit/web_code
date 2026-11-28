@@ -6,7 +6,7 @@ Firmware nằm ở repo/dự án riêng `NhungProject` (thư viện `src/telemet
 - Tự nhận diện firmware: đầu trang hiện **"Đang chạy: <tên file>.cpp"**, tên firmware, phiên bản, env, baud.
 - Dashboard, biểu đồ, Raw log (tìm, lọc, xuất TXT/CSV/JSON), Firmware Inspector, panel riêng theo firmware.
 - Đổi firmware trên xe: **không cần sửa trang web**.
-- Trang chính (`index.html` → `xem_xe.html`): giao diện "Lái xe và xem cảm biến" quen thuộc, **chỉ đọc** (không gửi lệnh xuống xe), thêm dải "Đang chạy: <file>.cpp" và số liệu mọi firmware. Mã vào trang: **2712** (khoá đơn giản, không phải bảo mật). Trang khác: `xe_live.html` (phân tích lộ trình), `universal_monitor.html`, `dieu_khien.html` (lái tay).
+- Trang chính (`index.html` → `xem_xe.html`): giao diện "Lái xe và xem cảm biến" quen thuộc, **chỉ đọc** (chỉ gửi `$LINK,BLE` cho `test_static_route` khi nối BLE và `$ZERO` cho `dieu_khien_web`; nút "Đưa vị trí về START" với firmware khác chỉ đặt lại trên web), thêm dải "Đang chạy: <file>.cpp" và số liệu mọi firmware. Mã vào trang: **2712** (khoá đơn giản, không phải bảo mật). Trang khác: `xe_live.html` (phân tích lộ trình), `universal_monitor.html`, `dieu_khien.html` (lái tay).
 
 ## Dùng trên Mac (không cần mạng)
 ```bash
