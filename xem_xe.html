@@ -239,7 +239,7 @@ function connected(name) {
   const on = !!name;
   $('bBle').disabled = $('bCom').disabled = $('bHc').disabled = on; $('bOff').disabled = !on;
   if (on) {
-    note('Đã kết nối ' + name, 'ok'); setTimeout(ping, 700); sendSpeed();
+    note('Đã kết nối ' + name, 'ok');
     const b0 = bytes;
     setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) xe đã nạp dieu_khien_web.cpp và đang bật; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND. Với xe_full.cpp chiều xe → điện thoại hầu như không dùng, nên dây này có thể chưa từng được thử.'); }, 3000);
   }
@@ -473,7 +473,7 @@ addEventListener('resize', () => { dirty = true; });
   requestAnimationFrame(loop);
 })();
 setModeUi('DRIVE', false);
-note('Bấm Kết nối BLE rồi chọn module của xe. Trang lái tay dùng firmware dieu_khien_web.');
+note('Bấm Kết nối BLE rồi chọn module của xe. Trang chỉ đọc, đọc được mọi firmware.');
 // Demo: a made-up car drives START -> N1 -> N2 so the page can be tried without the car.
 let demo = null;
 $('bDemo').onclick = () => {
