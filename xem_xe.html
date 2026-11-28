@@ -206,11 +206,11 @@ function line(s) {
   if (!s) return;
   const f = s.split(',');
   if (f[0] === '#RC') {
-    lastRcAt = performance.now();
     if (f.length < 20) { ++bad; return; }
-    ++good;
+    ++good; lastRcAt = performance.now(); rcGen = linkGen;
+    if (window.UTSession && trail === UTSession.trail) trail = [];  // lai tay: vet rieng, khong ghi vao vet chay that
     const n = f.map(Number);
-    last = { mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
+    last = { fromRc: true, mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
              gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: [n[13], n[14], n[15], n[16]], tgtL: n[17], tgtR: n[18], flag: f[19] };
     const p = trail[trail.length - 1];
     if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
@@ -218,7 +218,7 @@ function line(s) {
     dirty = true;
     return;
   }
-  if (s[0] !== '#') { ++bad; return; }
+  if (s[0] !== '#') { if (/^-?\d+(\.\d+)?,/.test(s) && f.slice(1).every(v => v === '' || /^[A-Z_]+$/.test(v) || Number.isFinite(+v))) ++good; else ++bad; return; }  // CSV so lieu (lo trinh) = dong tot
   ++good;
   if (f[0] === '#PONG') {
     $('msg').hidden = true;
@@ -237,9 +237,13 @@ function line(s) {
 }
 
 // ---------------- connect
+let linkGen = 0, idAtLink = 0, isBle = false;
 function connected(name) {
+  if (name) ++linkGen;
   const on = !!name;
   $('bBle').disabled = $('bCom').disabled = $('bHc').disabled = on; $('bOff').disabled = !on;
+  win.length = 0; lastRxAt = 0; isBle = /^BLE/.test(name || '');
+  idAtLink = window.UTSession && UTSession.fw ? UTSession.fw.seenAt : 0;  // #ID cu (xe truoc) khong tinh
   if (on) {
     note('Đã kết nối ' + name, 'ok');
     const b0 = bytes;
@@ -370,25 +374,83 @@ let manualOff = false;
 $('bOff').onclick = async () => { manualOff = true; userClosed = true; try { localStorage.setItem('dk_auto', '0'); } catch (e) {} if (link) await link.close(); link = null; connected(null); setTimeout(() => { manualOff = false; }, 3000); };
 
 // signal quality, once a second
-let lb = 0, lg = 0, lgood = 0, lbad = 0;
+let lb = 0, lg = 0, lgood = 0, lbad = 0, lastRxAt = 0; const win = [];
 setInterval(() => {
   const rate = bytes - lb, junk = garbage - lg, ok = good - lgood, ko = bad - lbad;
   lb = bytes; lg = garbage; lgood = good; lbad = bad;
   const s = $('sig');
   if (!link) { s.textContent = 'Chưa kết nối'; s.className = ''; return; }
   if (junk > 20 || (ko > 2 && ko >= ok)) { s.textContent = 'Tín hiệu rác: sai baud'; s.className = 'bad'; }
-  else if (!rate) { s.textContent = 'Không có tín hiệu'; s.className = 'warn'; }
-  else { s.textContent = `Tín hiệu tốt: ${ok} dòng/s`; s.className = 'ok'; }
+  else {
+    // trung binh 5 s: xe cho START chi gui #ID 2 s/lan -> khong nhay qua lai giua "khong tin hieu" va "1 dong/s"
+    if (rate) lastRxAt = performance.now();
+    win.push(ok); if (win.length > 5) win.shift();
+    const avg = win.reduce((a, b) => a + b, 0) / win.length;
+    if (performance.now() - lastRxAt > 4000) { s.textContent = 'Không có tín hiệu'; s.className = 'warn'; }
+    else { s.textContent = avg >= 1 ? `Tín hiệu tốt: ${Math.round(avg)} dòng/s` : 'Đã nối, xe đang chờ (ít dữ liệu)'; s.className = 'ok'; }
+  }
 }, 1000);
 
 // ---------------- chi doc: khong co dieu khien
+// Firmware khac lai tay (vd test_static_route): dung so lieu chung tu UTSession (ut_addon.js)
+// de ve xe, vet, VL53, encoder, gyro. #RC (lai tay) van uu tien.
+let linkSentFor = null;
+setInterval(() => {
+  const S = window.UTSession;
+  if (!S || (last && performance.now() - lastRcAt < 3000 && last.fromRc)) return;
+  const F = k => { const f = S.fields.get(k); return f && f.valid && typeof f.value === 'number' ? f.value : NaN; };
+  const pick = (...ks) => { for (const k of ks) { const v = F(k); if (Number.isFinite(v)) return v; } return NaN; };
+  // Lo trinh tren BLE: nho xe giam toc do gui ($LINK,BLE) de khong mat dong. CHI gui cho STATIC_ROUTE.
+  if (link && isBle && S.fw && S.fw.id === 'STATIC_ROUTE' && S.fw.seenAt !== idAtLink) {
+    const key = S.stats.restarts + '|' + (S.fw.seenAt ? 1 : 0) + '|' + linkGen;
+    if (linkSentFor !== key) { linkSentFor = key; link.send('$LINK,BLE\n'); }
+  }
+  const x = pick('X_MM', 'X'), y = pick('Y_MM', 'Y');
+  const enc = [pick('ENC_L', 'RAW_TOTAL_L', 'TOTAL_L'), pick('ENC_R', 'RAW_TOTAL_R', 'TOTAL_R')];
+  const rr = ['J8', 'J9', 'J10', 'J11'].map((k, i) => { const v = pick(k, 'RANGE' + i); return Number.isFinite(v) ? (v > 0 ? v : -1) : -1; });
+  if (!Number.isFinite(x) && !enc.some(Number.isFinite) && !rr.some(v => v > 0)) return;
+  const L = {fromRc: false, mode: S.fw ? S.fw.state : '', x: Number.isFinite(x) ? x : 300, y: Number.isFinite(y) ? y : -65,
+    yaw: pick('YAW_DEG', 'YAW', 'H'), encL: enc[0], encR: enc[1],
+    cpsL: pick('ACTUAL_CPS_L', 'CPS_L'), cpsR: pick('ACTUAL_CPS_R', 'CPS_R'), gyro: pick('GZ', 'GYRO_RAW'),
+    pwmL: pick('PWM_L'), pwmR: pick('PWM_R'), r: rr, tgtL: pick('TARGET_CPS_L', 'TGT_L'), tgtR: pick('TARGET_CPS_R', 'TGT_R'), flag: ''};
+  if (!Number.isFinite(L.yaw)) L.yaw = 90;
+  last = L;
+  // chay that: vet lay tu UTSession (tu xoa khi #ROUTE_STARTED / doi firmware), kem duong du kien + vat can
+  if (S.trail.length) trail = S.trail;
+  dirty = true;
+}, 200);
 function setModeUi(m) { mode = m; dirty = true; }
 function release() {}
-$('bClear').onclick = () => { trail = []; dirty = true; };
+$('bClear').onclick = () => { trail = []; if (window.UTSession) UTSession.trail = []; dirty = true; };
+// Duong xe dinh di (#PATH_SEG: x0,y0,h0,len,k=1/R) va vat can xe phat hien (#OBSTACLE), ve tren map
+function drawRun(c, X, Y, sc, d) {
+  const S = window.UTSession;
+  if (!S || (last && last.fromRc)) return;
+  const segs = S.path.filter(Boolean);
+  if (segs.length) {
+    c.strokeStyle = css('--beam'); c.lineWidth = 2 * d; c.setLineDash([8 * d, 5 * d]); c.beginPath();
+    let first = true;
+    for (const g of segs) {
+      const n = Math.max(2, Math.ceil(g.len / 20));
+      for (let i = 0; i <= n; ++i) {
+        const s = g.len * i / n, h = g.h0 + g.k * s;
+        const x = g.k ? g.x0 + (Math.sin(h) - Math.sin(g.h0)) / g.k : g.x0 + s * Math.cos(g.h0);
+        const y = g.k ? g.y0 - (Math.cos(h) - Math.cos(g.h0)) / g.k : g.y0 + s * Math.sin(g.h0);
+        if (first) { c.moveTo(X(x), Y(y)); first = false; } else c.lineTo(X(x), Y(y));
+      }
+    }
+    c.stroke(); c.setLineDash([]);
+  }
+  for (const o of S.obstacles) {
+    c.fillStyle = 'rgba(255,93,115,.30)'; c.strokeStyle = css('--fault'); c.lineWidth = 2 * d;
+    c.fillRect(X(o.x - 50), Y(o.y + 50), 100 * sc, 100 * sc); c.strokeRect(X(o.x - 50), Y(o.y + 50), 100 * sc, 100 * sc);
+    c.fillStyle = css('--fault'); c.fillText('Vật #' + o.id, X(o.x - 50), Y(o.y + 50) - 4 * d);
+  }
+}
 // Lenh DUY NHAT trang nay gui: $ZERO (dat lai vi tri ve START), chi khi xe chay dieu_khien_web
 // (co du lieu #RC). Firmware doc phim 1 ky tu se hieu nham lenh, nen cac firmware khac bi khoa.
-const zeroOk = () => !!(link && last && performance.now() - lastRcAt < 3000);
-let lastRcAt = 0;
+const zeroOk = () => !!(link && last && last.fromRc && rcGen === linkGen && lastRcAt && performance.now() - lastRcAt < 3000);
+let lastRcAt = 0, rcGen = -1;
 setInterval(() => { $('bZero').disabled = !zeroOk(); }, 500);
 $('bZero').onclick = () => {
   if (!zeroOk()) return;
@@ -424,6 +486,7 @@ function draw() {
   for (const [, x, y] of MAP.possible) c.strokeRect(X(x - 50), Y(y + 50), 100 * sc, 100 * sc);
   c.strokeStyle = 'rgba(233,216,166,.45)'; c.beginPath(); MAP.route.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); c.setLineDash([]);
   c.fillStyle = css('--tape'); MAP.route.forEach(([x, y], i) => c.fillText(i === 0 ? 'START' : i === 4 ? 'GOAL' : 'N' + i, X(x) + 8 * d, Y(y) - 8 * d));
+  drawRun(c, X, Y, sc, d);
   // trail
   if (trail.length > 1) { c.strokeStyle = css('--chalk'); c.lineWidth = 2.5 * d; c.lineJoin = 'round'; c.beginPath(); trail.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); }
   // car + beams
@@ -471,6 +534,7 @@ function render() {
   $('flags').innerHTML = !L ? '' : fl === 'CALIB' ? '<span class="warn">Đang hiệu chuẩn gyro: để xe đứng yên 2 s</span>'
     : fl === 'BLOCK' ? '<span class="bad">Vật phía trước gần hơn 90 mm: không cho tiến, chỉ lùi hoặc quay</span>'
     : fl === 'STALL' ? '<span class="bad">Bánh không quay dù có PWM: đã dừng. Thả phím để chạy lại.</span>'
+    : !L.fromRc && L.mode ? `<span class="${/FAULT/.test(L.mode) ? 'bad' : 'ok'}">${({RUN_ROUTE: 'Đang chạy lộ trình', WAIT_START: 'Đang chờ START', FINISH: 'Đã về đích', FAULT: 'Lỗi, xe đã dừng'})[L.mode] || L.mode}</span>`
     : '<span class="ok">Sẵn sàng</span>';
 }
 addEventListener('resize', () => { dirty = true; });
