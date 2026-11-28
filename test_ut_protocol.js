@@ -93,13 +93,6 @@ for (const [name, [id, src, keys]] of Object.entries(expect)) {
   s.ingest('#HELLO,STATIC_ROUTE,2');
   ok(s.fw.id === 'STATIC_ROUTE' && s.fw.legacy, 'HELLO cu: nhan dien STATIC_ROUTE (giao thuc cu)');
 }
-// 6b. Noi vao giua test_static_route: dong CSV 22 cot van duoc doc khi chua thay tieu de
-{
-  const s = new UT.Session();
-  s.ingest('100,299.9,-64.6,90.2,1,2.2,7.2,21.4,-0.1,36.5,103.5,27,30,TRACK,10.0,32.4,0.4,0.0,-1,320,320,304');
-  ok(s.fields.has('X_MM') && s.fields.has('Y_MM') && s.trail.length > 0,
-     'STATIC_ROUTE: dong 22 cot khong co tieu de van co X_MM, Y_MM va diem trail');
-}
 // 7. Tai lon: 50 000 dong khong tang bo nho vo han, xu ly nhanh
 {
   const s = new UT.Session(), t0 = Date.now();

@@ -81,8 +81,6 @@ function inferGroup(key) {
   return 'other';
 }
 
-// cot mac dinh cua test_static_route: dung khi web noi vao giua chung, chua thay dong tieu de
-const STATIC_ROUTE_COLS = 'TIME_MS,X_MM,Y_MM,YAW_DEG,WAYPOINT,LEFT_SPEED,RIGHT_SPEED,HEADING_ERROR,CROSS_TRACK_ERROR,TARGET_CPS_L,TARGET_CPS_R,PWM_L,PWM_R,PHASE,ACTUAL_CPS_L,ACTUAL_CPS_R,S_MM,OFFSET_MM,RANGE0,RANGE1,RANGE2,RANGE3'.split(',');
 const CSV_HEADER = /^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*){2,}$/;
 const RANGE_KEYS = ['J8', 'J9', 'J10', 'J11'];
 
@@ -158,10 +156,6 @@ class Session {
     if (changed && prev) {  // da nap firmware khac: bang so lieu cu khong con dung
       this.fields.clear(); this.meta.clear(); this.path = []; this.trail = []; this.obstacles = [];
       this.csvCols = null; this.hasStructured = false;
-    }
-    if (this.csvCols === STATIC_ROUTE_COLS && info.id !== 'STATIC_ROUTE') {  // cot doan sai: bo so lieu doan
-      for (const c of STATIC_ROUTE_COLS) this.fields.delete(c);
-      this.csvCols = null; this.trail = [];
     }
     if (restarted || changed || tag === '#HELLO') this.observedBaud = null;  // khoi dong lai: ve baud ban dau
     if (this.observedBaud && info.baud !== null) info.baud = this.observedBaud;  // #BAUD: firmware da tu doi baud
@@ -276,7 +270,7 @@ class Session {
         if (Number.isFinite(o.x)) { this.obstacles.push(o); this.addEvent(t, 'warn', 'OBSTACLE', `#${o.id} ${o.kind} (${o.x}, ${o.y})`); }
         return 'event';
       }
-      case '#ROUTE_STARTED': this.trail = []; this.obstacles = []; this.addEvent(t, 'info', 'ROUTE_STARTED', 'Lượt ' + (f[1] || '')); this.setState('RUN_ROUTE', '', t); return 'event';
+      case '#ROUTE_STARTED': this.trail = []; this.addEvent(t, 'info', 'ROUTE_STARTED', 'Lượt ' + (f[1] || '')); this.setState('RUN_ROUTE', '', t); return 'event';
       case '#ROUTE_FINISHED': case '#ROUTE_FAULT': case '#ROUTE_STOPPED': case '#FAULT':
         this.addEvent(t, tag === '#ROUTE_FINISHED' ? 'info' : tag === '#ROUTE_STOPPED' ? 'warn' : 'error', tag.slice(1), ''); return 'event';
       case '#BAUD': {  // test_static_route tu do baud: #ID van ghi baud luc build, dung so nay
@@ -308,10 +302,6 @@ class Session {
     if (CSV_HEADER.test(line)) {  // tieu de CSV (TIME_MS,X_MM,...): cac dong so sau do thanh truong du lieu
       this.csvCols = line.split(','); this.csvTimeCol = this.csvCols.indexOf('TIME_MS');
       return 'legacy';
-    }
-    if (!this.csvCols && (!this.fw || this.fw.id === 'STATIC_ROUTE') && /^-?\d/.test(line) &&
-        line.split(',').length === STATIC_ROUTE_COLS.length) {
-      this.csvCols = STATIC_ROUTE_COLS; this.csvTimeCol = 0;
     }
     if (this.csvCols && /^-?\d/.test(line)) {
       const f = line.split(',');
