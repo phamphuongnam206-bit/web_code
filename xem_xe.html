@@ -464,12 +464,13 @@ function drawRun(c, X, Y, sc, d) {
   }
 }
 // Dua vi tri ve START, bam luc nao cung duoc:
-// - dieu_khien_web (#RC): gui $ZERO (lenh DUY NHAT trang nay gui).
+// - dieu_khien_web (#RC) va test_static_route (doc lenh theo dong): gui $ZERO, xe tu dat lai vi tri.
 // - firmware khac: KHONG gui gi (firmware doc phim 1 ky tu se hieu nham), web tu lay vi tri luc bam lam goc.
 const zeroOk = () => !!(link && last && last.fromRc && rcGen === linkGen && lastRcAt && performance.now() - lastRcAt < 3000);
+const routeFw = () => { const S = window.UTSession; return !!(link && S && S.fw && S.fw.id === 'STATIC_ROUTE' && S.fw.seenAt !== idAtLink); };
 let lastRcAt = 0, rcGen = -1;
 setInterval(() => { $('bZero').disabled = !last; }, 500);
-$('bZero').title = 'Đặt xe đúng START rồi bấm: map vẽ lại xe từ START';
+$('bZero').title = 'Đặt xe đúng START rồi bấm: vị trí xe (và map) về START';
 $('bZero').onclick = () => {
   if (zeroOk()) {
     link.send('$ZERO\n');
@@ -477,10 +478,19 @@ $('bZero').onclick = () => {
     note('Đã gửi lệnh đưa vị trí về START', 'ok');
     return;
   }
+  if (routeFw()) {
+    const S = window.UTSession;
+    if (S.fw.state === 'RUN_ROUTE') { note('Xe đang chạy lộ trình: dừng xe (SW1) rồi mới đưa về START', 'bad'); return; }
+    link.send('$ZERO\n');  // firmware: resetOdometry(StartPose), tra #ACK,ZERO
+    zeroRef = null; trail = []; S.trail = [];
+    last = Object.assign({}, last, {x: START.x, y: START.y, yaw: START.yaw}); snapShown = true; dirty = true;
+    note('Đã đưa vị trí xe về START (xe tự đặt lại vị trí)', 'ok');
+    return;
+  }
   if (!lastSeen.ok) { note('Chưa có vị trí xe để đặt về START', 'bad'); return; }
   zeroRef = {x: lastSeen.x, y: lastSeen.y, yaw: lastSeen.yaw};
   trail = []; if (window.UTSession) UTSession.trail = [];
-  last = Object.assign({}, last, {x: START.x, y: START.y, yaw: START.yaw}); dirty = true;
+  last = Object.assign({}, last, {x: START.x, y: START.y, yaw: START.yaw}); snapShown = true; dirty = true;
   note('Đã đặt vị trí xe về START trên map (xe tự đặt lại khi bắt đầu lượt mới)', 'ok');
 };
 
@@ -515,7 +525,7 @@ function draw() {
   // trail
   if (trail.length > 1) { c.strokeStyle = css('--chalk'); c.lineWidth = 2.5 * d; c.lineJoin = 'round'; c.beginPath(); trail.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); }
   // car + beams
-  const p = last || { x: 300, y: -65, yaw: 90, r: null };
+  const p = last ? Object.assign({}, last, shown || {}) : { x: 300, y: -65, yaw: 90, r: null };
   const h = p.yaw * RAD, co = Math.cos(h), si = Math.sin(h);
   const P = (f, l) => [X(p.x + f * co - l * si), Y(p.y + f * si + l * co)];
   if (p.r) MOUNTS.forEach(([f, l, yw], i) => {
@@ -563,7 +573,24 @@ function render() {
     : '<span class="ok">Sẵn sàng</span>';
 }
 addEventListener('resize', () => { dirty = true; });
-(function loop() {
+// Xe tren map truot muot toi vi tri moi nhat (xe gui 5 dong/s qua BLE): moi khung hinh di 1 phan
+// quang con lai (hang so thoi gian 90 ms). Nhay > 300 mm (dat lai START, luot moi) thi ve ngay.
+let shown = null, snapShown = false, shownAt = 0;
+function stepShown(now) {
+  const dt = Math.min(1, (now - (shownAt || now)) / 1000); shownAt = now;
+  if (!last) { shown = null; return false; }
+  if (!shown || snapShown || Math.hypot(last.x - shown.x, last.y - shown.y) > 300) {
+    shown = {x: last.x, y: last.y, yaw: last.yaw}; snapShown = false; return true;
+  }
+  const k = 1 - Math.exp(-dt / 0.09);
+  let dyaw = ((last.yaw - shown.yaw) % 360 + 540) % 360 - 180;  // quay theo duong ngan nhat
+  const moving = Math.hypot(last.x - shown.x, last.y - shown.y) > 0.3 || Math.abs(dyaw) > 0.2;
+  if (moving) { shown.x += (last.x - shown.x) * k; shown.y += (last.y - shown.y) * k; shown.yaw += dyaw * k; }
+  else shown = {x: last.x, y: last.y, yaw: last.yaw};
+  return moving;
+}
+(function loop(now) {
+  if (stepShown(now || performance.now())) dirty = true;
   if (dirty) { dirty = false; render(); }
   if (rawDirty) {
     rawDirty = false;
@@ -610,7 +637,7 @@ window.__setLink = (l) => { link = l; connected('TEST'); };
 }
 </script>
 <script>window.UT_ADDON_NO_RAW = true;</script>
-<script src="ut_protocol.js?v=11290409"></script>
-<script src="ut_addon.js?v=11290409"></script>
+<script src="ut_protocol.js?v=11290520"></script>
+<script src="ut_addon.js?v=11290520"></script>
 </body>
 </html>
