@@ -247,7 +247,7 @@ function connected(name) {
   if (on) {
     note('Đã kết nối ' + name, 'ok');
     const b0 = bytes;
-    setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) xe đã nạp dieu_khien_web.cpp và đang bật; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND. Với xe_full.cpp chiều xe → điện thoại hầu như không dùng, nên dây này có thể chưa từng được thử.'); }, 3000);
+    setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) pin xe đủ (pin 2 cell ~8 V; 6 V là yếu) và đèn trên Blue Pill đang nhấp nháy; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND.'); }, 3000);
   }
   else { release(); note('Đã ngắt kết nối', 'warn'); }
 }
@@ -351,19 +351,24 @@ async function connectBle() {
     }
   }
 }
+// Moi buoc noi BLE co han gio: tren macOS gatt.connect / doc dich vu co the treo mai (bieu tuong Bluetooth
+// tren tab da sang ma trang van "Chua ket noi"). Qua han -> loi -> connectBle ngat ket noi do va thu lai.
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('quá ' + ms / 1000 + ' s chờ ' + what)), ms))]);
 async function openBle(dev) {
   {
-    const server = await dev.gatt.connect();
+    note('Đang nối module ' + (dev.name || '') + '…');
+    const server = await withTimeout(dev.gatt.connect(), 10000, 'module trả lời');
+    note('Đã nối module, đang tìm kênh truyền chữ…');
     let rx = null, tx = null;
-    for (const svc of await server.getPrimaryServices()) {
-      const cs = await svc.getCharacteristics();
+    for (const svc of await withTimeout(server.getPrimaryServices(), 8000, 'danh sách dịch vụ')) {
+      const cs = await withTimeout(svc.getCharacteristics(), 5000, 'đặc tính của dịch vụ');
       const n = cs.find((c) => c.properties.notify || c.properties.indicate), w = cs.find((c) => c.properties.writeWithoutResponse || c.properties.write);
       if (n && w) { rx = n; tx = w; note('Kênh BLE: dịch vụ ' + svc.uuid.slice(4, 8) + ', nhận ' + n.uuid.slice(4, 8) + ', gửi ' + w.uuid.slice(4, 8)); break; }
     }
     if (!rx) { dev.gatt.disconnect(); throw new Error('không có kênh truyền chữ (nếu là HC-05 thường: ghép đôi trong Windows rồi dùng Kết nối cổng COM)'); }
     const dec = new TextDecoder();
     if (!rx._listening) { rx._listening = true; rx.addEventListener('characteristicvaluechanged', (e) => feed(dec.decode(e.target.value, { stream: true }))); }
-    await rx.startNotifications();
+    await withTimeout(rx.startNotifications(), 5000, 'bật nhận dữ liệu');
     let queue = Promise.resolve();
     const nr = tx.properties.writeWithoutResponse;
     link = {
