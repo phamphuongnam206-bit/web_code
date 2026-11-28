@@ -2,7 +2,7 @@
 # Mo trang Theo doi xe tren macOS: may chu localhost (Python co san) + Edge (hoac Chrome).
 # Localhost la "secure context" nen Chrome cho dung Web Bluetooth (BLE) va Web Serial.
 cd "$(dirname "$0")" || exit 1
-PAGE="xe_live.html"
+PAGE="xem_xe.html"
 
 if [ ! -f "$PAGE" ]; then
   echo "LOI: khong thay $PAGE. Tai lai toan bo repo NhungMonitor_Web."; read -r _; exit 1
