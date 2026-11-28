@@ -95,7 +95,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   <section>
     <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
     <div class="under">
-      <button id="bZero" disabled title="Đặt xe đúng START rồi bấm: map vẽ lại xe từ START">Đưa vị trí về START</button>
+      <button id="bZero" disabled title="Chỉ dùng được khi xe chạy firmware lái tay (dieu_khien_web)">Đưa vị trí về START</button>
       <button id="bClear">Xóa vệt</button>
       <span class="num" id="pose">x – y – mm, hướng –</span>
     </div>
@@ -212,7 +212,6 @@ function line(s) {
     const n = f.map(Number);
     last = { fromRc: true, mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
              gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: [n[13], n[14], n[15], n[16]], tgtL: n[17], tgtR: n[18], flag: f[19] };
-    noteFloor(last);
     const p = trail[trail.length - 1];
     if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
     if (last.mode === 'DRIVE' || last.mode === 'HAND') setModeUi(last.mode, false);
@@ -329,7 +328,7 @@ async function reconnect(dev) {
   $('sig').textContent = 'Đang nối lại…'; $('sig').className = 'warn';
   for (let k = 0; k < 10; ++k) {
     await new Promise((r) => setTimeout(r, 2000));
-    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) { try { dev.gatt.disconnect(); } catch (_) {} }
+    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) {}
   }
   connected(null);
   say('Không nối lại được. Nếu lần nào chạy motor cũng mất kết nối thì nguồn đang bị sụt: xem gợi ý trong Thông báo.');
@@ -340,17 +339,8 @@ async function connectBle() {
   let dev;
   try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: UART }); }
   catch (e) { if (e.name !== 'NotFoundError') say('Không mở được Bluetooth trong trang này: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.'); return; }
-  // Module hay ngat ngay sau khi noi ("GATT Server is disconnected"): bo ket noi do dang (neu khong,
-  // trinh duyet van giu module, bieu tuong Bluetooth tren tab van sang) roi thu lai, toi da 3 lan.
-  for (let k = 0; k < 3; ++k) {
-    try { await openBle(dev); return; }
-    catch (e) {
-      try { dev.gatt.disconnect(); } catch (_) {}
-      if (k === 2) { say('Không kết nối được BLE: ' + e.message + '. Tắt app điện thoại / tab khác đang nối module, tắt-bật lại xe, để máy gần xe rồi thử lại.'); return; }
-      note('Nối BLE lỗi (' + e.message + '), thử lại lần ' + (k + 2) + '…', 'warn');
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
+  try { await openBle(dev); }
+  catch (e) { say('Không kết nối được BLE: ' + e.message + '. Tắt app điện thoại đang nối module, để máy gần xe rồi thử lại.'); }
 }
 async function openBle(dev) {
   {
@@ -424,47 +414,11 @@ setInterval(() => {
     cpsL: pick('ACTUAL_CPS_L', 'CPS_L'), cpsR: pick('ACTUAL_CPS_R', 'CPS_R'), gyro: pick('GZ', 'GYRO_RAW'),
     pwmL: pick('PWM_L'), pwmR: pick('PWM_R'), r: rr, tgtL: pick('TARGET_CPS_L', 'TGT_L'), tgtR: pick('TARGET_CPS_R', 'TGT_R'), flag: ''};
   if (!Number.isFinite(L.yaw)) L.yaw = 90;
-  // Xe bat dau luot moi: firmware tu dat lai vi tri -> bo goc "ve START" tu dat tren web
-  if (L.mode === 'RUN_ROUTE' && prevState !== 'RUN_ROUTE') zeroRef = null;
-  prevState = L.mode;
-  const moved = L.x !== lastSeen.x || L.y !== lastSeen.y || L.yaw !== lastSeen.yaw;
-  lastSeen = {x: L.x, y: L.y, yaw: L.yaw, ok: Number.isFinite(x) && Number.isFinite(y)};
-  if (zeroRef && lastSeen.ok) {
-    // vi tri hien thi = START + (vi tri xe - vi tri luc bam), xoay theo huong luc bam
-    const a = (START.yaw - zeroRef.yaw) * RAD, dx = L.x - zeroRef.x, dy = L.y - zeroRef.y;
-    L.x = START.x + dx * Math.cos(a) - dy * Math.sin(a);
-    L.y = START.y + dx * Math.sin(a) + dy * Math.cos(a);
-    L.yaw += START.yaw - zeroRef.yaw;
-    if (trail === S.trail) trail = [];
-    const p = trail[trail.length - 1];
-    if (!p || Math.hypot(p[0] - L.x, p[1] - L.y) > 3) { trail.push([L.x, L.y]); if (trail.length > 6000) trail.shift(); }
-  } else if (S.trail.length) trail = S.trail;  // chay that: vet tu UTSession (tu xoa khi #ROUTE_STARTED)
-  if (!moved && last && !last.fromRc && String(last.r) === String(L.r) && last.mode === L.mode) return;  // khong co gi moi
   last = L;
-  noteFloor(L);
+  // chay that: vet lay tu UTSession (tu xoa khi #ROUTE_STARTED / doi firmware), kem duong du kien + vat can
+  if (S.trail.length) trail = S.trail;
   dirty = true;
-}, 50);  // 20 lan/s: map theo kip xe
-// Mat san: 4 VL53 gan thap, hinh non 25 do cham san o ~13-19 cm (moi cam bien mot muc). Luc xe dung yen
-// web hoc muc san tung cam bien (trung vi 8-40 mau, <= 360 mm, it dao dong); so do o muc san (hoac xa hon,
-// toi 360 mm) = KHONG co vat: tia ve deu nhau. Vat that gan hon san (san - 30 mm) van hien do.
-const FLOOR_MAX = 360, FLOOR_MARGIN = 30;
-const floorSamples = [[], [], [], []], floorMm = [0, 0, 0, 0];
-function noteFloor(L) {
-  if (!L || !L.r) return;
-  const still = !(Math.abs(L.cpsL) >= 1 || Math.abs(L.cpsR) >= 1) && L.mode !== 'RUN_ROUTE';
-  if (!still) return;
-  for (let i = 0; i < 4; ++i) {
-    const r = L.r[i], s = floorSamples[i];
-    if (!(r > 0 && r <= FLOOR_MAX)) continue;
-    s.push(r); if (s.length > 40) s.shift();
-    if (s.length < 8) continue;
-    const q = [...s].sort((a, b) => a - b), med = q[q.length >> 1];
-    if (q[Math.floor(q.length * 0.85)] - q[Math.floor(q.length * 0.15)] <= 45) floorMm[i] = med;  // on dinh = san
-  }
-}
-const isFloor = (i, r) => floorMm[i] > 0 && r > 0 && r >= floorMm[i] - FLOOR_MARGIN && r <= FLOOR_MAX;
-const START = {x: 300, y: -65, yaw: 90};
-let zeroRef = null, prevState = '', lastSeen = {};
+}, 200);
 function setModeUi(m) { mode = m; dirty = true; }
 function release() {}
 $('bClear').onclick = () => { trail = []; if (window.UTSession) UTSession.trail = []; dirty = true; };
@@ -493,35 +447,16 @@ function drawRun(c, X, Y, sc, d) {
     c.fillStyle = css('--fault'); c.fillText('Vật #' + o.id, X(o.x - 50), Y(o.y + 50) - 4 * d);
   }
 }
-// Dua vi tri ve START, bam luc nao cung duoc:
-// - dieu_khien_web (#RC) va test_static_route (doc lenh theo dong): gui $ZERO, xe tu dat lai vi tri.
-// - firmware khac: KHONG gui gi (firmware doc phim 1 ky tu se hieu nham), web tu lay vi tri luc bam lam goc.
+// Lenh DUY NHAT trang nay gui: $ZERO (dat lai vi tri ve START), chi khi xe chay dieu_khien_web
+// (co du lieu #RC). Firmware doc phim 1 ky tu se hieu nham lenh, nen cac firmware khac bi khoa.
 const zeroOk = () => !!(link && last && last.fromRc && rcGen === linkGen && lastRcAt && performance.now() - lastRcAt < 3000);
-const routeFw = () => { const S = window.UTSession; return !!(link && S && S.fw && S.fw.id === 'STATIC_ROUTE' && S.fw.seenAt !== idAtLink); };
 let lastRcAt = 0, rcGen = -1;
-setInterval(() => { $('bZero').disabled = !last; }, 500);
-$('bZero').title = 'Đặt xe đúng START rồi bấm: vị trí xe (và map) về START';
+setInterval(() => { $('bZero').disabled = !zeroOk(); }, 500);
 $('bZero').onclick = () => {
-  if (zeroOk()) {
-    link.send('$ZERO\n');
-    trail = []; dirty = true;
-    note('Đã gửi lệnh đưa vị trí về START', 'ok');
-    return;
-  }
-  if (routeFw()) {
-    const S = window.UTSession;
-    if (S.fw.state === 'RUN_ROUTE') { note('Xe đang chạy lộ trình: dừng xe (SW1) rồi mới đưa về START', 'bad'); return; }
-    link.send('$ZERO\n');  // firmware: resetOdometry(StartPose), tra #ACK,ZERO
-    zeroRef = null; trail = []; S.trail = [];
-    last = Object.assign({}, last, {x: START.x, y: START.y, yaw: START.yaw}); snapShown = true; dirty = true;
-    note('Đã đưa vị trí xe về START (xe tự đặt lại vị trí)', 'ok');
-    return;
-  }
-  if (!lastSeen.ok) { note('Chưa có vị trí xe để đặt về START', 'bad'); return; }
-  zeroRef = {x: lastSeen.x, y: lastSeen.y, yaw: lastSeen.yaw};
-  trail = []; if (window.UTSession) UTSession.trail = [];
-  last = Object.assign({}, last, {x: START.x, y: START.y, yaw: START.yaw}); snapShown = true; dirty = true;
-  note('Đã đặt vị trí xe về START trên map (xe tự đặt lại khi bắt đầu lượt mới)', 'ok');
+  if (!zeroOk()) return;
+  link.send('$ZERO\n');
+  trail = []; dirty = true;
+  note('Đã gửi lệnh đưa vị trí về START', 'ok');
 };
 
 // ---------------- drawing
@@ -555,11 +490,11 @@ function draw() {
   // trail
   if (trail.length > 1) { c.strokeStyle = css('--chalk'); c.lineWidth = 2.5 * d; c.lineJoin = 'round'; c.beginPath(); trail.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); }
   // car + beams
-  const p = last ? Object.assign({}, last, shown || {}) : { x: 300, y: -65, yaw: 90, r: null };
+  const p = last || { x: 300, y: -65, yaw: 90, r: null };
   const h = p.yaw * RAD, co = Math.cos(h), si = Math.sin(h);
   const P = (f, l) => [X(p.x + f * co - l * si), Y(p.y + f * si + l * co)];
   if (p.r) MOUNTS.forEach(([f, l, yw], i) => {
-    const r = p.r[i], seen = r > 0 && !isFloor(i, r), len = seen ? r : 250, a = h + yw * RAD;
+    const r = p.r[i], seen = r > 0, len = seen ? r : 250, a = h + yw * RAD;
     const [sx, sy] = P(f, l), ex = X(p.x + f * co - l * si + len * Math.cos(a)), ey = Y(p.y + f * si + l * co + len * Math.sin(a));
     c.strokeStyle = r === -2 ? 'rgba(255,93,115,.6)' : seen ? (r < 150 ? css('--fault') : css('--beam')) : 'rgba(199,166,255,.25)';
     c.lineWidth = (seen ? 2 : 1) * d; c.setLineDash(seen ? [] : [4 * d, 4 * d]);
@@ -579,9 +514,8 @@ function render() {
   draw();
   const L = last;
   for (let i = 0; i < 4; ++i) {
-    const raw = L ? L.r[i] : NaN, fl = isFloor(i, raw), r = fl ? -1 : raw;  // mat san = khong co vat
+    const r = L ? L.r[i] : NaN;
     $('r' + i).textContent = r === -2 ? 'hỏng' : r > 0 ? fmt(r) : '–';
-    $('r' + i).title = fl ? `Mặt sàn (${fmt(raw)} mm, mức sàn ~${fmt(floorMm[i])} mm): không có vật` : '';
     $('r' + i).className = 'val' + (r === -2 ? ' bad' : r > 0 && r < 150 ? ' bad' : '');
     $('m' + i).classList.toggle('near', r > 0 && r < 150);
     $('m' + i).firstElementChild.style.width = (r > 0 ? Math.max(4, 100 - Math.min(r, 1200) / 12) : 0) + '%';
@@ -604,24 +538,7 @@ function render() {
     : '<span class="ok">Sẵn sàng</span>';
 }
 addEventListener('resize', () => { dirty = true; });
-// Xe tren map truot muot toi vi tri moi nhat (xe gui 5 dong/s qua BLE): moi khung hinh di 1 phan
-// quang con lai (hang so thoi gian 90 ms). Nhay > 300 mm (dat lai START, luot moi) thi ve ngay.
-let shown = null, snapShown = false, shownAt = 0;
-function stepShown(now) {
-  const dt = Math.min(1, (now - (shownAt || now)) / 1000); shownAt = now;
-  if (!last) { shown = null; return false; }
-  if (!shown || snapShown || Math.hypot(last.x - shown.x, last.y - shown.y) > 300) {
-    shown = {x: last.x, y: last.y, yaw: last.yaw}; snapShown = false; return true;
-  }
-  const k = 1 - Math.exp(-dt / 0.09);
-  let dyaw = ((last.yaw - shown.yaw) % 360 + 540) % 360 - 180;  // quay theo duong ngan nhat
-  const moving = Math.hypot(last.x - shown.x, last.y - shown.y) > 0.3 || Math.abs(dyaw) > 0.2;
-  if (moving) { shown.x += (last.x - shown.x) * k; shown.y += (last.y - shown.y) * k; shown.yaw += dyaw * k; }
-  else shown = {x: last.x, y: last.y, yaw: last.yaw};
-  return moving;
-}
-(function loop(now) {
-  if (stepShown(now || performance.now())) dirty = true;
+(function loop() {
   if (dirty) { dirty = false; render(); }
   if (rawDirty) {
     rawDirty = false;
@@ -668,7 +585,7 @@ window.__setLink = (l) => { link = l; connected('TEST'); };
 }
 </script>
 <script>window.UT_ADDON_NO_RAW = true;</script>
-<script src="ut_protocol.js?v=11290539"></script>
-<script src="ut_addon.js?v=11290539"></script>
+<script src="ut_protocol.js"></script>
+<script src="ut_addon.js"></script>
 </body>
 </html>
