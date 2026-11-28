@@ -95,6 +95,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   <section>
     <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
     <div class="under">
+      <button id="bZero" disabled title="Chỉ dùng được khi xe chạy firmware lái tay (dieu_khien_web)">Đưa vị trí về START</button>
       <button id="bClear">Xóa vệt</button>
       <span class="num" id="pose">x – y – mm, hướng –</span>
     </div>
@@ -205,6 +206,7 @@ function line(s) {
   if (!s) return;
   const f = s.split(',');
   if (f[0] === '#RC') {
+    lastRcAt = performance.now();
     if (f.length < 20) { ++bad; return; }
     ++good;
     const n = f.map(Number);
@@ -383,6 +385,17 @@ setInterval(() => {
 function setModeUi(m) { mode = m; dirty = true; }
 function release() {}
 $('bClear').onclick = () => { trail = []; dirty = true; };
+// Lenh DUY NHAT trang nay gui: $ZERO (dat lai vi tri ve START), chi khi xe chay dieu_khien_web
+// (co du lieu #RC). Firmware doc phim 1 ky tu se hieu nham lenh, nen cac firmware khac bi khoa.
+const zeroOk = () => !!(link && last && performance.now() - lastRcAt < 3000);
+let lastRcAt = 0;
+setInterval(() => { $('bZero').disabled = !zeroOk(); }, 500);
+$('bZero').onclick = () => {
+  if (!zeroOk()) return;
+  link.send('$ZERO\n');
+  trail = []; dirty = true;
+  note('Đã gửi lệnh đưa vị trí về START', 'ok');
+};
 
 // ---------------- drawing
 const cv = $('map');
