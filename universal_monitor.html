@@ -69,6 +69,7 @@ main { display: grid; gap: 14px; padding: 14px 18px 28px; grid-template-columns:
 .legend i { width: 10px; height: 3px; display: inline-block; border-radius: 2px; }
 /* ---- raw ---- */
 #raw { height: 430px; overflow: auto; background: #08131f; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#raw:empty::before { content: "Chưa có dữ liệu. Bấm Kết nối BLE (xe đã bật) hoặc chọn mục Mô phỏng rồi bấm Mô phỏng để thử."; color: var(--dim); font-family: var(--font); }
 #raw .tx { color: var(--accent); } #raw .data, #raw .meta { color: #9ad1ff; } #raw .id { color: var(--ok); }
 #raw .status, #raw .event { color: #f5d77a; } #raw .log { color: var(--warn); } #raw .corrupt { color: var(--bad); text-decoration: line-through; }
 #raw .legacy { color: #b9c7d6; } #raw .text { color: var(--text); } #raw .ts { color: #5f7690; }
