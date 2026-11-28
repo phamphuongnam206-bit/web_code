@@ -1,15 +1,17 @@
 #!/bin/sh
-# Mo Universal Monitor tren macOS: may chu localhost (Python co san) + Google Chrome.
+# Mo trang Theo doi xe tren macOS: may chu localhost (Python co san) + Edge (hoac Chrome).
 # Localhost la "secure context" nen Chrome cho dung Web Bluetooth (BLE) va Web Serial.
 cd "$(dirname "$0")" || exit 1
-PAGE="universal_monitor.html"
+PAGE="xe_live.html"
 
 if [ ! -f "$PAGE" ]; then
   echo "LOI: khong thay $PAGE. Tai lai toan bo repo NhungMonitor_Web."; read -r _; exit 1
 fi
-if ! open -Ra "Google Chrome" 2>/dev/null; then
-  echo "CANH BAO: chua cai Google Chrome. Safari/Firefox khong ho tro Web Bluetooth."
-  echo "Tai Chrome tai https://www.google.com/chrome/ roi chay lai file nay."
+if open -Ra "Microsoft Edge" 2>/dev/null; then BROWSER="Microsoft Edge"
+elif open -Ra "Google Chrome" 2>/dev/null; then BROWSER="Google Chrome"
+else
+  BROWSER="Safari"
+  echo "CANH BAO: chua cai Microsoft Edge / Google Chrome. Safari khong ho tro Web Bluetooth."
 fi
 
 if [ -x "$HOME/.platformio/penv/bin/python" ]; then
@@ -20,16 +22,16 @@ else
   echo "LOI: khong tim thay Python 3 de chay may chu localhost."
   echo "Cai bang lenh:  xcode-select --install   (hoac tai tu python.org), roi chay lai."
   echo "Tam thoi mo truc tiep tep HTML (BLE co the bi Chrome chan khi mo bang file://)."
-  open -a "Google Chrome" "$PWD/$PAGE"
+  open -a "$BROWSER" "$PWD/$PAGE"
   read -r _; exit 1
 fi
 
 
-exec "$py" - "$PAGE" <<'PY'
+exec "$py" - "$PAGE" "$BROWSER" <<'PY'
 import errno, subprocess, sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-page = sys.argv[1]
+page, browser = sys.argv[1], sys.argv[2]
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *args):  # khong in moi request ra Terminal
         pass
@@ -45,9 +47,9 @@ except OSError as exc:
     server = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)   # cong 8765 ban: chon cong trong
 with server:
     url = "http://127.0.0.1:{}/{}".format(server.server_port, page)
-    print("Universal Monitor:", url, flush=True)
+    print("Theo doi xe:", url, "(ma 2712)", flush=True)
     print("Giu cua so nay mo trong luc dung. Nhan Control+C de tat.", flush=True)
-    subprocess.run(["open", "-a", "Google Chrome", url], check=False)
+    subprocess.run(["open", "-a", browser, url], check=False)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
