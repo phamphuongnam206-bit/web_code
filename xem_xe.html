@@ -95,7 +95,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   <section>
     <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
     <div class="under">
-      <button id="bZero" disabled title="Đặt xe đúng START rồi bấm: map vẽ lại xe từ START">Đưa vị trí về START</button>
+      <button id="bZero" disabled title="Chỉ dùng được khi xe chạy firmware lái tay (dieu_khien_web)">Đưa vị trí về START</button>
       <button id="bClear">Xóa vệt</button>
       <span class="num" id="pose">x – y – mm, hướng –</span>
     </div>
@@ -414,27 +414,11 @@ setInterval(() => {
     cpsL: pick('ACTUAL_CPS_L', 'CPS_L'), cpsR: pick('ACTUAL_CPS_R', 'CPS_R'), gyro: pick('GZ', 'GYRO_RAW'),
     pwmL: pick('PWM_L'), pwmR: pick('PWM_R'), r: rr, tgtL: pick('TARGET_CPS_L', 'TGT_L'), tgtR: pick('TARGET_CPS_R', 'TGT_R'), flag: ''};
   if (!Number.isFinite(L.yaw)) L.yaw = 90;
-  // Xe bat dau luot moi: firmware tu dat lai vi tri -> bo goc "ve START" tu dat tren web
-  if (L.mode === 'RUN_ROUTE' && prevState !== 'RUN_ROUTE') zeroRef = null;
-  prevState = L.mode;
-  const moved = L.x !== lastSeen.x || L.y !== lastSeen.y || L.yaw !== lastSeen.yaw;
-  lastSeen = {x: L.x, y: L.y, yaw: L.yaw, ok: Number.isFinite(x) && Number.isFinite(y)};
-  if (zeroRef && lastSeen.ok) {
-    // vi tri hien thi = START + (vi tri xe - vi tri luc bam), xoay theo huong luc bam
-    const a = (START.yaw - zeroRef.yaw) * RAD, dx = L.x - zeroRef.x, dy = L.y - zeroRef.y;
-    L.x = START.x + dx * Math.cos(a) - dy * Math.sin(a);
-    L.y = START.y + dx * Math.sin(a) + dy * Math.cos(a);
-    L.yaw += START.yaw - zeroRef.yaw;
-    if (trail === S.trail) trail = [];
-    const p = trail[trail.length - 1];
-    if (!p || Math.hypot(p[0] - L.x, p[1] - L.y) > 3) { trail.push([L.x, L.y]); if (trail.length > 6000) trail.shift(); }
-  } else if (S.trail.length) trail = S.trail;  // chay that: vet tu UTSession (tu xoa khi #ROUTE_STARTED)
-  if (!moved && last && !last.fromRc && String(last.r) === String(L.r) && last.mode === L.mode) return;  // khong co gi moi
   last = L;
+  // chay that: vet lay tu UTSession (tu xoa khi #ROUTE_STARTED / doi firmware), kem duong du kien + vat can
+  if (S.trail.length) trail = S.trail;
   dirty = true;
-}, 50);  // 20 lan/s: map theo kip xe
-const START = {x: 300, y: -65, yaw: 90};
-let zeroRef = null, prevState = '', lastSeen = {};
+}, 200);
 function setModeUi(m) { mode = m; dirty = true; }
 function release() {}
 $('bClear').onclick = () => { trail = []; if (window.UTSession) UTSession.trail = []; dirty = true; };
@@ -463,25 +447,16 @@ function drawRun(c, X, Y, sc, d) {
     c.fillStyle = css('--fault'); c.fillText('Vật #' + o.id, X(o.x - 50), Y(o.y + 50) - 4 * d);
   }
 }
-// Dua vi tri ve START, bam luc nao cung duoc:
-// - dieu_khien_web (#RC): gui $ZERO (lenh DUY NHAT trang nay gui).
-// - firmware khac: KHONG gui gi (firmware doc phim 1 ky tu se hieu nham), web tu lay vi tri luc bam lam goc.
+// Lenh DUY NHAT trang nay gui: $ZERO (dat lai vi tri ve START), chi khi xe chay dieu_khien_web
+// (co du lieu #RC). Firmware doc phim 1 ky tu se hieu nham lenh, nen cac firmware khac bi khoa.
 const zeroOk = () => !!(link && last && last.fromRc && rcGen === linkGen && lastRcAt && performance.now() - lastRcAt < 3000);
 let lastRcAt = 0, rcGen = -1;
-setInterval(() => { $('bZero').disabled = !last; }, 500);
-$('bZero').title = 'Đặt xe đúng START rồi bấm: map vẽ lại xe từ START';
+setInterval(() => { $('bZero').disabled = !zeroOk(); }, 500);
 $('bZero').onclick = () => {
-  if (zeroOk()) {
-    link.send('$ZERO\n');
-    trail = []; dirty = true;
-    note('Đã gửi lệnh đưa vị trí về START', 'ok');
-    return;
-  }
-  if (!lastSeen.ok) { note('Chưa có vị trí xe để đặt về START', 'bad'); return; }
-  zeroRef = {x: lastSeen.x, y: lastSeen.y, yaw: lastSeen.yaw};
-  trail = []; if (window.UTSession) UTSession.trail = [];
-  last = Object.assign({}, last, {x: START.x, y: START.y, yaw: START.yaw}); dirty = true;
-  note('Đã đặt vị trí xe về START trên map (xe tự đặt lại khi bắt đầu lượt mới)', 'ok');
+  if (!zeroOk()) return;
+  link.send('$ZERO\n');
+  trail = []; dirty = true;
+  note('Đã gửi lệnh đưa vị trí về START', 'ok');
 };
 
 // ---------------- drawing
@@ -610,7 +585,7 @@ window.__setLink = (l) => { link = l; connected('TEST'); };
 }
 </script>
 <script>window.UT_ADDON_NO_RAW = true;</script>
-<script src="ut_protocol.js?v=11290409"></script>
-<script src="ut_addon.js?v=11290409"></script>
+<script src="ut_protocol.js?v=11290359"></script>
+<script src="ut_addon.js?v=11290359"></script>
 </body>
 </html>
