@@ -91,6 +91,9 @@
   async function open({ble, baud, sensors = false, onText, onClose}) {
     let io, active = true, configured = false, ready = false, busy = false;
     let pending = '', timer, writes = Promise.resolve();
+    // Universal Telemetry: firmware dang chay (#HELLO/#ID,<FW>,...). Chi tu gui lenh khi la STATIC_ROUTE:
+    // firmware doc phim 1 ky tu (test_all, xe_full...) se hieu nham "$LINK,BLE" ('B' = cho xe chay!).
+    let fwId = null;
     const linkCommand = ble ? '$LINK,BLE' : '$LINK,UART';
     function send(line) {
       const next = writes.then(async () => {
@@ -108,6 +111,8 @@
         const line = pending.slice(0, newline).trim();
         pending = pending.slice(newline + 1);
         if (line.startsWith('#HELLO,')) { ready = false; configured = false; }
+        if (line.startsWith('#HELLO,') || line.startsWith('#ID,')) fwId = line.split(',')[1] || null;
+        if (line.startsWith('#RC,') || line.startsWith('#RC_HELLO')) fwId = 'DIEU_KHIEN_WEB';
         if (line.startsWith('#PONG,')) ready = true;
         if (line === (ble ? '#ACK,LINK_BLE' : '#ACK,LINK_UART') && !configured) {
           configured = true;
@@ -116,6 +121,7 @@
       }
       if (pending.length > 4000) pending = '';
       onText(text);
+      if (window.RouteLink.tap) window.RouteLink.tap(text);
     }
     function end() {
       if (!active) return;
@@ -124,7 +130,7 @@
       onClose();
     }
     async function poll() {
-      if (!active || busy) return;
+      if (!active || busy || fwId !== 'STATIC_ROUTE') return;
       const command = !ready ? '$PING' : !configured ? linkCommand : sensors ? '$SENSORS' : null;
       if (!command) return;
       busy = true;

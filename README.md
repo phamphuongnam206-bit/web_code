@@ -6,7 +6,7 @@ Firmware nằm ở repo/dự án riêng `NhungProject` (thư viện `src/telemet
 - Tự nhận diện firmware: đầu trang hiện **"Đang chạy: <tên file>.cpp"**, tên firmware, phiên bản, env, baud.
 - Dashboard, biểu đồ, Raw log (tìm, lọc, xuất TXT/CSV/JSON), Firmware Inspector, panel riêng theo firmware.
 - Đổi firmware trên xe: **không cần sửa trang web**.
-- Mã vào trang: **2712**. Đây là khoá đơn giản phía trình duyệt, không phải bảo mật. Cách đổi mã: xem `LOCK_HASH` trong `ut_monitor.js`.
+- Trang chính (`index.html` → `xe_live.html`): giao diện Theo dõi xe quen thuộc + dải "Đang chạy: <file>.cpp", số liệu mọi firmware, dữ liệu thô. Mã vào trang: **2712** (khoá đơn giản, không phải bảo mật). Giao diện mới đầy đủ: `universal_monitor.html`.
 
 ## Dùng trên Mac (không cần mạng)
 ```bash
