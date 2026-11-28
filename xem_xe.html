@@ -212,6 +212,7 @@ function line(s) {
     const n = f.map(Number);
     last = { fromRc: true, mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
              gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: [n[13], n[14], n[15], n[16]], tgtL: n[17], tgtR: n[18], flag: f[19] };
+    noteFloor(last);
     const p = trail[trail.length - 1];
     if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
     if (last.mode === 'DRIVE' || last.mode === 'HAND') setModeUi(last.mode, false);
@@ -431,8 +432,28 @@ setInterval(() => {
   } else if (S.trail.length) trail = S.trail;  // chay that: vet tu UTSession (tu xoa khi #ROUTE_STARTED)
   if (!moved && last && !last.fromRc && String(last.r) === String(L.r) && last.mode === L.mode) return;  // khong co gi moi
   last = L;
+  noteFloor(L);
   dirty = true;
 }, 50);  // 20 lan/s: map theo kip xe
+// Mat san: 4 VL53 gan thap, hinh non 25 do cham san o ~13-19 cm (moi cam bien mot muc). Luc xe dung yen
+// web hoc muc san tung cam bien (trung vi 8-40 mau, <= 360 mm, it dao dong); so do o muc san (hoac xa hon,
+// toi 360 mm) = KHONG co vat: tia ve deu nhau. Vat that gan hon san (san - 30 mm) van hien do.
+const FLOOR_MAX = 360, FLOOR_MARGIN = 30;
+const floorSamples = [[], [], [], []], floorMm = [0, 0, 0, 0];
+function noteFloor(L) {
+  if (!L || !L.r) return;
+  const still = !(Math.abs(L.cpsL) >= 1 || Math.abs(L.cpsR) >= 1) && L.mode !== 'RUN_ROUTE';
+  if (!still) return;
+  for (let i = 0; i < 4; ++i) {
+    const r = L.r[i], s = floorSamples[i];
+    if (!(r > 0 && r <= FLOOR_MAX)) continue;
+    s.push(r); if (s.length > 40) s.shift();
+    if (s.length < 8) continue;
+    const q = [...s].sort((a, b) => a - b), med = q[q.length >> 1];
+    if (q[Math.floor(q.length * 0.85)] - q[Math.floor(q.length * 0.15)] <= 45) floorMm[i] = med;  // on dinh = san
+  }
+}
+const isFloor = (i, r) => floorMm[i] > 0 && r > 0 && r >= floorMm[i] - FLOOR_MARGIN && r <= FLOOR_MAX;
 const START = {x: 300, y: -65, yaw: 90};
 let zeroRef = null, prevState = '', lastSeen = {};
 function setModeUi(m) { mode = m; dirty = true; }
@@ -529,7 +550,7 @@ function draw() {
   const h = p.yaw * RAD, co = Math.cos(h), si = Math.sin(h);
   const P = (f, l) => [X(p.x + f * co - l * si), Y(p.y + f * si + l * co)];
   if (p.r) MOUNTS.forEach(([f, l, yw], i) => {
-    const r = p.r[i], seen = r > 0, len = seen ? r : 250, a = h + yw * RAD;
+    const r = p.r[i], seen = r > 0 && !isFloor(i, r), len = seen ? r : 250, a = h + yw * RAD;
     const [sx, sy] = P(f, l), ex = X(p.x + f * co - l * si + len * Math.cos(a)), ey = Y(p.y + f * si + l * co + len * Math.sin(a));
     c.strokeStyle = r === -2 ? 'rgba(255,93,115,.6)' : seen ? (r < 150 ? css('--fault') : css('--beam')) : 'rgba(199,166,255,.25)';
     c.lineWidth = (seen ? 2 : 1) * d; c.setLineDash(seen ? [] : [4 * d, 4 * d]);
@@ -549,8 +570,9 @@ function render() {
   draw();
   const L = last;
   for (let i = 0; i < 4; ++i) {
-    const r = L ? L.r[i] : NaN;
+    const raw = L ? L.r[i] : NaN, fl = isFloor(i, raw), r = fl ? -1 : raw;  // mat san = khong co vat
     $('r' + i).textContent = r === -2 ? 'hỏng' : r > 0 ? fmt(r) : '–';
+    $('r' + i).title = fl ? `Mặt sàn (${fmt(raw)} mm, mức sàn ~${fmt(floorMm[i])} mm): không có vật` : '';
     $('r' + i).className = 'val' + (r === -2 ? ' bad' : r > 0 && r < 150 ? ' bad' : '');
     $('m' + i).classList.toggle('near', r > 0 && r < 150);
     $('m' + i).firstElementChild.style.width = (r > 0 ? Math.max(4, 100 - Math.min(r, 1200) / 12) : 0) + '%';
@@ -637,7 +659,7 @@ window.__setLink = (l) => { link = l; connected('TEST'); };
 }
 </script>
 <script>window.UT_ADDON_NO_RAW = true;</script>
-<script src="ut_protocol.js?v=11290520"></script>
-<script src="ut_addon.js?v=11290520"></script>
+<script src="ut_protocol.js?v=11290539"></script>
+<script src="ut_addon.js?v=11290539"></script>
 </body>
 </html>
