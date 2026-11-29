@@ -202,7 +202,7 @@ const MAP = {
   possible: [[14,1250,850],[15,1450,450],[16,1450,150],[17,1750,250]],
 };
 const MOUNTS = [[45, 25, 35.43], [45, 25, 0], [45, -25, 0], [45, -25, -35.43]];
-let CPM_L = 6.040, CPM_R = 5.520;  // env:dieu_khien_web (29/11: 60,40 / 55,20 xung/cm); xe gui #PARAM,CPM_L/CPM_R
+let CPM_L = 6.043, CPM_R = 5.498;  // env:dieu_khien_web (29/11: 60,40 / 55,20 xung/cm); xe gui #PARAM,CPM_L/CPM_R
 
 let link = null, last = null, trail = [], mode = 'DRIVE', dirty = true;
 let bytes = 0, garbage = 0, good = 0, bad = 0, pingAt = 0;
@@ -613,9 +613,9 @@ $('bDemo').onclick = () => {
 const TUNE_GROUPS = [
   ['Bộ PI tốc độ bánh', [
     ['KP_L', 'Kp bánh trái', 0.001, 0.018, 'Tăng: bánh bám tốc độ nhanh hơn. Quá cao: rung, giật.'],
-    ['KI_L', 'Ki bánh trái', 0.001, 0.078, 'Tăng: hết sai tốc độ lâu dài nhanh hơn. Quá cao: vọt lố, dao động chậm.'],
-    ['KP_R', 'Kp bánh phải', 0.001, 0.022, 'Như Kp bánh trái.'],
-    ['KI_R', 'Ki bánh phải', 0.001, 0.085, 'Như Ki bánh trái.'],
+    ['KI_L', 'Ki bánh trái', 0.001, 0.082, 'Tăng: hết sai tốc độ lâu dài nhanh hơn. Quá cao: vọt lố, dao động chậm.'],
+    ['KP_R', 'Kp bánh phải', 0.001, 0.018, 'Như Kp bánh trái.'],
+    ['KI_R', 'Ki bánh phải', 0.001, 0.081, 'Như Ki bánh trái.'],
     ['I_MAX', 'Trần phần I (PWM)', 1, 40, 'Giới hạn phần tích phân. Nhỏ quá: không bù đủ khi xe nặng.'],
     ['FF_L', 'PWM khởi điểm trái (×)', 0.01, 1, 'Nhân bảng PWM tiến tiếp. >1 nếu bánh trái chậm lúc mới chạy.'],
     ['FF_R', 'PWM khởi điểm phải (×)', 0.01, 1, 'Như trên, bánh phải.']]],
@@ -630,11 +630,11 @@ const TUNE_GROUPS = [
     ['DUTY_RISE', 'Tăng PWM tối đa (/s)', 10, 120, 'Nhỏ: tăng ga êm, đỡ sụt nguồn.'],
     ['DUTY_FALL', 'Giảm PWM tối đa (/s)', 10, 400, 'Lớn: nhả ga nhanh.']]],
   ['Giữ hướng khi đi thẳng (gyro)', [
-    ['HOLD_GAIN', 'Hệ số giữ hướng', 0.5, 10, 'CPS bù cho mỗi độ lệch. Cao: sửa nhanh nhưng dễ lắc.'],
+    ['HOLD_GAIN', 'Hệ số giữ hướng', 0.5, 8, 'CPS bù cho mỗi độ lệch. Cao: sửa nhanh nhưng dễ lắc.'],
     ['HOLD_MAX', 'Bù hướng tối đa (× tốc độ)', 0.05, 0.3, 'Giới hạn chênh 2 bánh khi sửa hướng.']]],
   ['Encoder', [
-    ['CPM_L', 'Xung/mm trái', 0.001, 6.04, 'Đẩy xe 1 m thẳng, lấy số xung trái / 1000.'],
-    ['CPM_R', 'Xung/mm phải', 0.001, 5.52, 'Như trên, bánh phải.'],
+    ['CPM_L', 'Xung/mm trái', 0.001, 6.043, 'Đẩy xe 1 m thẳng, lấy số xung trái / 1000.'],
+    ['CPM_R', 'Xung/mm phải', 0.001, 5.498, 'Như trên, bánh phải.'],
     ['TRACK_MM', 'Khoảng cách 2 bánh (mm)', 1, 90, 'Dùng tính hướng xe khi mất gyro (NO_GYRO).']]],
   ['An toàn', [
     ['BLOCK_MM', 'Chặn tiến khi VL53 < (mm)', 5, 90, 'VL53 thẳng thấy vật gần hơn thì không cho tiến. 0 = tắt.'],
