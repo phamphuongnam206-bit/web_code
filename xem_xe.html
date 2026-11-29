@@ -246,8 +246,10 @@ function rec(s) {
   }
   recDirty = true;
 }
-function copyLog(rows) {
-  if (!rows || !rows.length) { note('Chưa có log để copy', 'warn'); return; }
+const EMPTY_RUN = 'Chưa có log lần chạy: log này chỉ ghi từ lúc bấm SW1 (xe chạy) đến hết lộ trình hoặc RS. Bấm SW1 cho xe chạy trước.';
+const EMPTY_ALL = 'Log liên tục đang trống: chưa nhận dòng nào từ xe (kiểm tra đã Kết nối BLE chưa).';
+function copyLog(rows, empty) {
+  if (!rows || !rows.length) { say(empty); return; }
   const text = rows.join('\n') + '\n';
   const ok = () => note('Đã copy ' + rows.length + ' dòng log', 'ok');
   const old = () => {
@@ -259,7 +261,7 @@ function copyLog(rows) {
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, old); else old();
 }
 function download(name, rows) {
-  if (!rows || !rows.length) { note('Chưa có log để tải', 'warn'); return; }
+  if (!rows || !rows.length) { say(name === 'lan_chay' ? EMPTY_RUN : EMPTY_ALL); return; }
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/plain' }));
@@ -269,8 +271,8 @@ function download(name, rows) {
 }
 $('bRunLog').onclick = () => download('lan_chay', runLog || lastRun);
 $('bAllLog').onclick = () => download('lien_tuc', allLog);
-$('bRunCopy').onclick = () => copyLog(runLog || lastRun);
-$('bAllCopy').onclick = () => copyLog(allLog);
+$('bRunCopy').onclick = () => copyLog(runLog || lastRun, EMPTY_RUN);
+$('bAllCopy').onclick = () => copyLog(allLog, EMPTY_ALL);
 setInterval(() => {
   if (!recDirty) return; recDirty = false;
   $('recStat').textContent = 'Liên tục: ' + allLog.length + ' dòng · ' + (runLog ? 'Đang ghi lần chạy: ' + runLog.length + ' dòng' : lastRun ? 'Lần chạy trước: ' + lastRun.length + ' dòng' : 'Chưa có lần chạy');
