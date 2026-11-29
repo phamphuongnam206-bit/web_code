@@ -148,6 +148,11 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
     <div class="panel">
       <h2>Dữ liệu xe gửi lên (xem trực tiếp, không cần lưu log)</h2>
       <p class="num" id="rawStat" style="margin:0 0 6px;color:var(--dim)">Chưa nhận byte nào</p>
+      <p style="margin:0 0 8px;display:flex;flex-wrap:wrap;gap:8px">
+        <button id="bRunLog" type="button">Tải log lần chạy (SW1 → hết)</button>
+        <button id="bAllLog" type="button">Tải log liên tục</button>
+        <span class="num" id="recStat" style="color:var(--dim);align-self:center"></span>
+      </p>
       <pre id="raw" class="num"></pre>
     </div>
   </section>
@@ -199,9 +204,45 @@ function feed(text) {
   for (let i = 0; i < text.length; ++i) { const c = text.charCodeAt(i); if ((c < 32 && c !== 10 && c !== 13) || c === 0xfffd) ++garbage; }
   pending += text;
   let i;
-  while ((i = pending.indexOf('\n')) >= 0) { line(pending.slice(0, i).replace(/\r$/, '')); pending = pending.slice(i + 1); }
+  while ((i = pending.indexOf('\n')) >= 0) { const s = pending.slice(0, i).replace(/\r$/, ''); rec(s); line(s); pending = pending.slice(i + 1); }
   if (pending.length > 2000) pending = '';
 }
+// ---------------- 2 log: lien tuc (moi dong tu luc mo trang) + lan chay (#ROUTE_STARTED -> #STOP_REASON)
+const allLog = [], ALL_MAX = 400000;
+let runLog = null, lastRun = null, runEnd = false, recDirty = true;
+const stamp = () => { const d = new Date(); return d.toLocaleTimeString('vi-VN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
+function rec(s) {
+  if (!s) return;
+  const t = stamp() + '\t' + s;
+  allLog.push(t); if (allLog.length > ALL_MAX) allLog.splice(0, 50000);
+  if (s.startsWith('#ROUTE_STARTED')) { runLog = [t]; runEnd = false; note('Bắt đầu ghi log lần chạy', 'ok'); }
+  else if (runLog) {
+    runLog.push(t);
+    if (/^#ROUTE_(FINISHED|STOPPED|FAULT)$/.test(s)) runEnd = true;
+    else if (runEnd && s.startsWith('#STOP_REASON')) {
+      lastRun = runLog; runLog = null;
+      note('Đã xong lần chạy: ' + lastRun.length + ' dòng, đang tải file log', 'ok');
+      download('lan_chay', lastRun);
+    }
+  }
+  recDirty = true;
+}
+function download(name, rows) {
+  if (!rows || !rows.length) { note('Chưa có log để tải', 'warn'); return; }
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/plain' }));
+  a.download = 'log_' + name + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('bRunLog').onclick = () => download('lan_chay', runLog || lastRun);
+$('bAllLog').onclick = () => download('lien_tuc', allLog);
+setInterval(() => {
+  if (!recDirty) return; recDirty = false;
+  $('recStat').textContent = 'Liên tục: ' + allLog.length + ' dòng · ' + (runLog ? 'Đang ghi lần chạy: ' + runLog.length + ' dòng' : lastRun ? 'Lần chạy trước: ' + lastRun.length + ' dòng' : 'Chưa có lần chạy');
+}, 500);
+
 function line(s) {
   if (!s) return;
   const f = s.split(',');
