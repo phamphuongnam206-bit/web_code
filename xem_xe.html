@@ -149,8 +149,10 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
       <h2>Dữ liệu xe gửi lên (xem trực tiếp, không cần lưu log)</h2>
       <p class="num" id="rawStat" style="margin:0 0 6px;color:var(--dim)">Chưa nhận byte nào</p>
       <p style="margin:0 0 8px;display:flex;flex-wrap:wrap;gap:8px">
-        <button id="bRunLog" type="button">Tải log lần chạy (SW1 → hết)</button>
+        <button id="bRunLog" type="button">Tải log lần chạy (SW1 → hết / RS)</button>
+        <button id="bRunCopy" type="button">Copy log lần chạy</button>
         <button id="bAllLog" type="button">Tải log liên tục</button>
+        <button id="bAllCopy" type="button">Copy log liên tục</button>
         <span class="num" id="recStat" style="color:var(--dim);align-self:center"></span>
       </p>
       <pre id="raw" class="num"></pre>
@@ -211,21 +213,50 @@ function feed(text) {
 const allLog = [], ALL_MAX = 400000;
 let runLog = null, lastRun = null, runEnd = false, recDirty = true;
 const stamp = () => { const d = new Date(); return d.toLocaleTimeString('vi-VN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
+// Nut RS tren STM32: xe khoi dong lai -> gui #HELLO / #CALIBRATING_GYRO, uptime trong #ID tut ve gan 0.
+let lastUptime = -1, resetAt = 0;
+function isReset(s) {
+  if (s.startsWith('#HELLO') || s.startsWith('#CALIBRATING_GYRO')) return true;
+  if (s.startsWith('#ID,')) {
+    const up = +s.split(',')[5];
+    if (Number.isFinite(up)) { const was = lastUptime; lastUptime = up; return was >= 0 && up + 1000 < was; }
+  }
+  return false;
+}
+function endRun(why) {
+  lastRun = runLog; runLog = null;
+  note('Đã xong log lần chạy (' + why + '): ' + lastRun.length + ' dòng, đang tải file', 'ok');
+  download('lan_chay', lastRun);
+}
 function rec(s) {
   if (!s) return;
   const t = stamp() + '\t' + s;
+  if (isReset(s)) {
+    const now = performance.now(), again = now - resetAt < 5000;  // #HELLO + #CALIBRATING_GYRO + #ID cua cung 1 lan RS
+    resetAt = now;
+    if (runLog) { runLog.push(t, stamp() + '\t--- RS: xe khoi dong lai ---'); endRun('bấm RS'); }
+    if (!again) { allLog.length = 0; note('Xe vừa khởi động lại (RS): log liên tục bắt đầu lại', 'warn'); }
+  }
   allLog.push(t); if (allLog.length > ALL_MAX) allLog.splice(0, 50000);
-  if (s.startsWith('#ROUTE_STARTED')) { runLog = [t]; runEnd = false; note('Bắt đầu ghi log lần chạy', 'ok'); }
+  if (s.startsWith('#ROUTE_STARTED')) { runLog = [t]; runEnd = false; note('Bắt đầu ghi log lần chạy (SW1)', 'ok'); }
   else if (runLog) {
     runLog.push(t);
     if (/^#ROUTE_(FINISHED|STOPPED|FAULT)$/.test(s)) runEnd = true;
-    else if (runEnd && s.startsWith('#STOP_REASON')) {
-      lastRun = runLog; runLog = null;
-      note('Đã xong lần chạy: ' + lastRun.length + ' dòng, đang tải file log', 'ok');
-      download('lan_chay', lastRun);
-    }
+    else if (runEnd && s.startsWith('#STOP_REASON')) endRun('hết lộ trình');
   }
   recDirty = true;
+}
+function copyLog(rows) {
+  if (!rows || !rows.length) { note('Chưa có log để copy', 'warn'); return; }
+  const text = rows.join('\n') + '\n';
+  const ok = () => note('Đã copy ' + rows.length + ' dòng log', 'ok');
+  const old = () => {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy') ? ok() : note('Không copy được, dùng nút Tải', 'bad'); } catch (e) { note('Không copy được, dùng nút Tải', 'bad'); }
+    ta.remove();
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, old); else old();
 }
 function download(name, rows) {
   if (!rows || !rows.length) { note('Chưa có log để tải', 'warn'); return; }
@@ -238,6 +269,8 @@ function download(name, rows) {
 }
 $('bRunLog').onclick = () => download('lan_chay', runLog || lastRun);
 $('bAllLog').onclick = () => download('lien_tuc', allLog);
+$('bRunCopy').onclick = () => copyLog(runLog || lastRun);
+$('bAllCopy').onclick = () => copyLog(allLog);
 setInterval(() => {
   if (!recDirty) return; recDirty = false;
   $('recStat').textContent = 'Liên tục: ' + allLog.length + ' dòng · ' + (runLog ? 'Đang ghi lần chạy: ' + runLog.length + ' dòng' : lastRun ? 'Lần chạy trước: ' + lastRun.length + ' dòng' : 'Chưa có lần chạy');
