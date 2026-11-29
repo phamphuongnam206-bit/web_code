@@ -675,6 +675,8 @@ function tuneValues() {
 // Gui nhung thong so khac voi `base` (xe dang dung), tung dong cach 60 ms: khong lam tran bo dem UART / BLE.
 function tuneSend(v, base, why) {
   const keys = tuneKeys().filter((k) => v[k] !== undefined && (base[k] === undefined || Math.abs(v[k] - base[k]) > 1e-9));
+  // Firmware: $SET,TARGET_L nhan TARGET_R theo ti le -> luon gui lai TARGET_R ngay sau, xe khong tu doi banh phai
+  if (keys.includes('TARGET_L') && !keys.includes('TARGET_R') && v.TARGET_R !== undefined) keys.splice(keys.indexOf('TARGET_L') + 1, 0, 'TARGET_R');
   keys.forEach((k, n) => setTimeout(() => send(`$SET,${k},${v[k]}`), 60 * n));
   $('tStat').textContent = keys.length ? 'Đã gửi ' + (why || '') + ': ' + keys.map((k) => k + '=' + v[k]).join(', ')
                                       : 'Không có thông số nào khác với xe đang dùng.';
