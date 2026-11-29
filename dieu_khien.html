@@ -61,10 +61,8 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 .tof th, .tof td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); }
 .tof th:first-child, .tof td:first-child { text-align: left; }
 .tof th { color: var(--dim); font-weight: 500; }
-.tof .st-BLOCK { color: var(--fault); font-weight: 600; }
-.tof .st-SLOW, .tof .st-WARN, .tof .st-STALE, .tof .st-NODATA { color: var(--warn); }
-.tof .st-OK { color: var(--ok); }
-.tof .st-OFF { color: var(--dim); }
+#calD { background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; width: 140px; }
+#calLog { margin: 8px 0 0; max-height: 170px; overflow: auto; font-size: 12px; line-height: 1.35; white-space: pre-wrap; word-break: break-word; color: var(--dim); }
 #flags { margin-top: 8px; min-height: 22px; }
 .disabled-note { color: var(--dim); text-align: center; margin: 6px 0 12px; }
 
@@ -160,12 +158,12 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
         <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">Phải thẳng</div></div>
         <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">Phải chéo</div></div>
       </div>
-      <table class="tof num" id="tofTab">
-        <thead><tr><th>Cảm biến</th><th>RAW</th><th>FILTERED</th><th>STATUS</th><th>AGE_MS</th></tr></thead>
-        <tbody id="tofBody"></tbody>
+      <label class="tauto" id="calPanel">Khoảng cách thật từ vật tới đầu xe (mm) <input type="number" id="calD" min="1" max="1200" step="5" inputmode="decimal" placeholder="vd 250"></label>
+      <table class="tof num">
+        <thead><tr><th>Cảm biến</th><th>Mẫu</th><th>Đo được</th><th>Thật</th><th>OFFSET</th><th>SCALE</th></tr></thead>
+        <tbody id="calBody"></tbody>
       </table>
-      <label class="tauto"><input type="checkbox" id="tofLog"> Hiện RAW / FILTERED / STATUS / AGE_MS từ xe (xe gửi thêm 3 dòng/giây)</label>
-      <p class="num" style="margin:6px 0 0;font-size:11px;color:var(--dim)">RAW: số đo thô (-1 không có mẫu hợp lệ, -2 cảm biến tắt). FILTERED: median 3 mẫu sau OFFSET / SCALE. AGE_MS: tuổi mẫu mới nhất. Tinh chỉnh ngưỡng ở khung "Tinh chỉnh motor" bên trên, nhóm ToF.</p>
+      <pre id="calLog" class="num"></pre>
     </div>
 
     <div class="panel two">
@@ -264,6 +262,7 @@ function line(s) {
     const p = trail[trail.length - 1];
     if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
     if (last.mode === 'DRIVE' || last.mode === 'HAND') setModeUi(last.mode, false);
+    calFeed(last.r);
     dirty = true;
     return;
   }
@@ -274,7 +273,6 @@ function line(s) {
     note('Xe đã trả lời sau ' + Math.round(performance.now() - pingAt) + ' ms: tín hiệu đọc được', 'ok'); pingAt = 0;
   } else if (f[0] === '#RC_READY') { note('Gyro đã hiệu chuẩn xong, xe sẵn sàng', 'ok'); setTimeout(() => tuneAuto('xe vừa sẵn sàng'), 200); }
   else if (f[0] === '#PARAM') onParam(f);
-  else if (f[0] === '#TOF') onTof(f);
   else if (f[0] === '#ERR' && f[1] === 'PARAM') note('Xe không có thông số này: nạp lại dieu_khien_web bản mới', 'warn');
   else if (f[0] === '#ERR' && f[1] === 'UNKNOWN_COMMAND' && !tuneSeen) note('Xe chưa hiểu lệnh tinh chỉnh: nạp lại dieu_khien_web bản mới (có $GET / $SET)', 'warn');
   else if (f[0] === '#WARN' && f[1] === 'NO_GYRO') note('MPU6050 không gửi số liệu: xe vẫn lái được, hướng xe tính bằng encoder (kém chính xác hơn). Kiểm tra dây MPU.', 'warn');
@@ -653,34 +651,10 @@ const TUNE_GROUPS = [
     ['CPM_R', 'Xung/mm phải', 0.001, 5.498, 'Như trên, bánh phải.'],
     ['TRACK_MM', 'Khoảng cách 2 bánh (mm)', 1, 90, 'Dùng tính hướng xe khi mất gyro (NO_GYRO).']]],
   ['An toàn', [
-    ['BLOCK_MM', 'Chặn tiến: công tắc chung', 5, 180, 'Chỉ là công tắc: 0 = tắt mọi chặn tiến. Ngưỡng thật nằm ở các nhóm ToF bên dưới (BLOCK_L, BLOCK_R...).'],
+    ['BLOCK_MM', 'Chặn tiến: công tắc chung', 5, 180, '0 = tắt chặn tiến khi VL53 thấy vật gần (ngưỡng từng cảm biến: mặc định trong firmware).'],
     ['STALL_PWM', 'Kẹt bánh: PWM lớn hơn', 1, 45, 'Có PWM này mà bánh không quay ...'],
     ['STALL_MS', 'Kẹt bánh: sau (ms)', 50, 800, '... quá thời gian này thì xe dừng (STALL).'],
     ['DEADMAN_MS', 'Mất lệnh lái thì dừng sau (ms)', 50, 400, 'Web gửi lệnh 10 lần/s; tăng nếu BLE chập chờn.']]],
-  ['ToF · ngưỡng chặn tiến (mm)', [
-    ['BLOCK_L_DIAG', 'Chặn: trái chéo (J8)', 1, 150, 'Chéo nhiễu hơn nên ngưỡng thấp hơn. Chỉ chặn khi đi thẳng hoặc đang rẽ về phía đó. 0 = cảm biến này không chặn.'],
-    ['BLOCK_L', 'Chặn: trái thẳng (J9)', 1, 180, '2 mẫu mới liên tiếp gần hơn mức này thì không cho tiến. 0 = không chặn.'],
-    ['BLOCK_R', 'Chặn: phải thẳng (J10)', 1, 180, 'Như trái thẳng.'],
-    ['BLOCK_R_DIAG', 'Chặn: phải chéo (J11)', 1, 150, 'Như trái chéo.'],
-    ['HYSTERESIS_MM', 'Trễ nhả chặn (mm)', 1, 30, 'Đang chặn thì FILTERED phải xa hơn ngưỡng + số này mới cho tiến lại: tránh chặn / nhả liên tục.'],
-    ['TOF_NEAR_MM', 'Quá gần: chặn ngay (mm)', 1, 90, '1 mẫu gần hơn mức này là chặn ngay, không đợi xác nhận.'],
-    ['TOF_CONFIRM', 'Số mẫu mới để xác nhận', 1, 2, 'Từ 1 đến 3. Mẫu nhiễu lẻ không làm xe dừng.'],
-    ['TOF_DIAG_USE', 'Cảm biến chéo được chặn (1 / 0)', 1, 1, '0 = chỉ 2 cảm biến thẳng chặn (hết dừng vì tường bên cạnh).']]],
-  ['ToF · giảm tốc và cảnh báo', [
-    ['TOF_SLOW_MM', 'Giảm tốc khi vật < (mm)', 1, 250, 'Chỉ 2 cảm biến thẳng. Tốc độ giảm dần tới TOF_SLOW_PCT khi tới sát ngưỡng chặn. Đường trống thì giữ nguyên tốc độ.'],
-    ['TOF_SLOW_PCT', 'Tốc độ thấp nhất khi giảm tốc (%)', 1, 40, 'Phần trăm tốc độ gốc.'],
-    ['TOF_WARNING_MM', 'Cảnh báo khi vật < (mm)', 1, 400, 'Chỉ hiện WARN trong bảng ToF, xe không đổi tốc độ.'],
-    ['TOF_MAX_MM', 'Khoảng cách tối đa (mm)', 10, 1200, 'Số đo xa hơn coi là không hợp lệ.'],
-    ['TOF_STALE_MS', 'Số đo cũ sau (ms)', 10, 150, 'Quá thời gian này không có mẫu mới: STALE, không dùng để giảm tốc.']]],
-  ['ToF · hiệu chỉnh từng cảm biến: số đo = (RAW − OFFSET) × SCALE', [
-    ['TOF_OFS_L_DIAG', 'OFFSET trái chéo (mm)', 0.5, 0, 'Chưa hiệu chuẩn: để 0. OFFSET = số đo − khoảng thật.'],
-    ['TOF_OFS_L', 'OFFSET trái thẳng (mm)', 0.5, 0, ''],
-    ['TOF_OFS_R', 'OFFSET phải thẳng (mm)', 0.5, 0, ''],
-    ['TOF_OFS_R_DIAG', 'OFFSET phải chéo (mm)', 0.5, 0, ''],
-    ['TOF_SCALE_L_DIAG', 'SCALE trái chéo', 0.01, 1, 'Chưa hiệu chuẩn: để 1.'],
-    ['TOF_SCALE_L', 'SCALE trái thẳng', 0.01, 1, ''],
-    ['TOF_SCALE_R', 'SCALE phải thẳng', 0.01, 1, ''],
-    ['TOF_SCALE_R_DIAG', 'SCALE phải chéo', 0.01, 1, '']]],
 ];
 const TUNE = TUNE_GROUPS.flatMap(([, list]) => list);
 const TUNE_DEF = Object.fromEntries(TUNE.map(([k, , , d]) => [k, d]));
@@ -706,7 +680,9 @@ for (const [title, list] of TUNE_GROUPS) {
   const g = document.createElement('div'); g.className = 'tgroup'; g.textContent = title; $('tuneGrid').appendChild(g);
   for (const [k, label, step, , hint] of list) tuneInput(k, label, step, hint, $('tuneGrid'));
 }
-function tuneKeys() { return TUNE.map(([k]) => k).concat(Object.keys(carTune).filter((k) => !(k in TUNE_DEF))); }
+// Thong so ToF cua firmware (BLOCK_L.., HYSTERESIS_MM, TOF_*): khong hien, khong gui tu web (giu mac dinh firmware).
+const TOF_KEY = /^(TOF_|BLOCK_[LR]|HYSTERESIS_MM$)/;
+function tuneKeys() { return TUNE.map(([k]) => k).concat(Object.keys(carTune).filter((k) => !(k in TUNE_DEF) && !TOF_KEY.test(k))); }
 function tuneValues() {
   const v = {};
   for (const k of tuneKeys()) { const x = parseFloat(String($('t_' + k).value).replace(',', '.')); if (!Number.isFinite(x)) return null; v[k] = x; }
@@ -730,7 +706,6 @@ function tuneSend(v, base, why) {
 // Ket noi / xe vua san sang: doc ($GET) roi gui lai ban da luu (chi cac so khac voi xe).
 function tuneAuto(why) {
   if (!link) return;
-  if ($('tofLog').checked) setTimeout(tofLogSend, 300);  // xe vua bat: TOF_LOG ve 0, bat lai
   for (const k of Object.keys(carTune)) delete carTune[k];
   send('$GET');
   const s = tuneSaved();
@@ -741,23 +716,11 @@ function tuneAuto(why) {
     if (n) note('Đã tự gửi lại ' + n + ' thông số tinh chỉnh (' + why + ')', 'ok');
   }, 3500);  // firmware gui 46 thong so, 60 ms / dong: doi du de carTune day truoc khi so sanh
 }
-const TOF_NAMES = ['Trái chéo (J8)', 'Trái thẳng (J9)', 'Phải thẳng (J10)', 'Phải chéo (J11)'];
-function onTof(f) {  // #TOF,ms, [raw,filtered,status,age_ms,hw] x 4
-  if (f.length < 22) return;
-  const body = $('tofBody'); body.innerHTML = '';
-  for (let i = 0; i < 4; ++i) {
-    const raw = +f[2 + i * 5], filt = +f[3 + i * 5], st = f[4 + i * 5], age = +f[5 + i * 5], hw = f[6 + i * 5];
-    const tr = document.createElement('tr');
-    const cells = [TOF_NAMES[i], raw === -2 ? 'tắt' : raw >= 0 ? raw : '–', filt >= 0 ? filt : '–', st, age >= 9999 ? '–' : age];
-    cells.forEach((c, j) => { const td = document.createElement('td'); td.textContent = c; if (j === 3) td.className = 'st-' + st; if (j === 3 && hw !== '255') td.title = 'mã trạng thái VL53: ' + hw; tr.appendChild(td); });
-    body.appendChild(tr);
-  }
-}
 function onParam(f) {
   const k = f[1], v = +f[2];
   if (!/^[A-Z][A-Z0-9_]*$/.test(k) || !Number.isFinite(v)) return;
-  if (k === 'TOF_LOG') { $('tofLog').checked = v > 0.5; return; }  // cong tac rieng, khong phai o tinh chinh
   carTune[k] = v; tuneSeen = true;
+  if (TOF_KEY.test(k)) return;  // ToF: khong hien o tinh chinh
   let i = $('t_' + k);
   if (!i) {  // thong so moi cua firmware ma web chua biet: van hien de sua
     if (!$('tOther')) { const g = document.createElement('div'); g.className = 'tgroup'; g.id = 'tOther'; g.textContent = 'Khác (firmware gửi lên)'; $('tuneGrid').appendChild(g); }
@@ -770,9 +733,79 @@ function onParam(f) {
   if (k === 'TARGET_L' && document.activeElement !== $('spd')) { $('spd').value = v; $('spd').oninput(); }
   $('tStat').textContent = 'Xe đang dùng ' + Object.keys(carTune).length + ' thông số (cập nhật ' + new Date().toLocaleTimeString('vi-VN') + ').';
 }
-function tofLogSend() { send('$SET,TOF_LOG,' + ($('tofLog').checked ? 1 : 0)); }
-$('tofLog').onchange = () => { try { localStorage.setItem('dk_toflog', $('tofLog').checked ? '1' : '0'); } catch (e) {} tofLogSend(); };
-try { $('tofLog').checked = localStorage.getItem('dk_toflog') === '1'; } catch (e) {}
+
+// ---------------- hieu chuan khoang cach: 1 o "khoang cach that tu vat toi dau xe", web tu do.
+// Doc RAW 4 VL53 tu #RC (5 lan/s). Cam bien nao co RAW dung yen CAL.window mau (~1,6 s) va gan khoang cach that
+// -> chup 1 mau {d, raw trung vi}, ghi log. Cam bien do chi chup tiep khi vat da roi di (RAW doi > CAL.awayMm / mat)
+// hoac khoang cach that doi. Ket qua theo cong thuc xe: so do = (RAW - OFFSET) * SCALE, tinh toi DAU XE
+// (OFFSET gom luon doan cam bien lui sau dau xe). 1 khoang cach -> OFFSET (SCALE 1);
+// >= 2 khoang cach cach nhau >= CAL.minGap -> binh phuong toi thieu d = SCALE*RAW + b, OFFSET = -b/SCALE.
+const CAL = { window: 8, stillMm: 12, awayMm: 40, minGap: 80, keep: 30, logMax: 300 };
+const CAL_NAMES = ['Trái chéo (J8)', 'Trái thẳng (J9)', 'Phải thẳng (J10)', 'Phải chéo (J11)'];
+const calWin = [[], [], [], []], calLock = [null, null, null, null];
+// Mau da ghi log (luu trinh duyet): OFFSET / SCALE luon tinh lai tu cac mau nay, ke ca sau khi mo lai trang.
+const calCaps = (() => { try { const c = JSON.parse(localStorage.getItem('dk_tofcal_caps') || 'null'); if (Array.isArray(c) && c.length === 4) return c; } catch (e) {} return [[], [], [], []]; })();
+const calLogLines = (() => { try { return JSON.parse(localStorage.getItem('dk_tofcal_log') || '[]'); } catch (e) { return []; } })();
+function calTrue() { const v = parseFloat(String($('calD').value).replace(',', '.')); return v > 0 && v <= 1200 ? v : NaN; }
+function calMedian(v) { const s = v.slice().sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+function calFit(caps) {
+  if (!caps.length) return null;
+  const ds = caps.map((c) => c.d), two = Math.max(...ds) - Math.min(...ds) >= CAL.minGap;
+  let scale = 1, ofs;
+  if (two) {
+    const n = caps.length, mx = caps.reduce((a, c) => a + c.raw, 0) / n, my = caps.reduce((a, c) => a + c.d, 0) / n;
+    let sxx = 0, sxy = 0; for (const c of caps) { sxx += (c.raw - mx) ** 2; sxy += (c.raw - mx) * (c.d - my); }
+    if (sxx < 1) return { two, bad: 'số đo không đổi theo khoảng cách' };
+    scale = sxy / sxx; ofs = mx - my / scale;
+  } else ofs = calMedian(caps.map((c) => c.raw - c.d));
+  const bad = !(scale >= 0.5 && scale <= 1.5) ? 'SCALE ngoài 0,5–1,5' : Math.abs(ofs) > 100 ? 'OFFSET vượt ±100 mm' : '';
+  return { two, ofs: Math.round(ofs * 2) / 2, scale: Math.round(scale * 1000) / 1000, bad };
+}
+function calLogAdd(text) {
+  calLogLines.push(new Date().toLocaleString('vi-VN') + '  ' + text);
+  while (calLogLines.length > CAL.logMax) calLogLines.shift();
+  try { localStorage.setItem('dk_tofcal_log', JSON.stringify(calLogLines)); } catch (e) {}
+  $('calLog').textContent = calLogLines.slice().reverse().join('\n');
+}
+function calRender() {
+  const body = $('calBody'); body.innerHTML = '';
+  for (let i = 0; i < 4; ++i) {
+    const caps = calCaps[i], c = caps[caps.length - 1], r = calFit(caps);
+    const cells = [CAL_NAMES[i], caps.length || '–', c ? c.raw : '–', c ? c.d : '–',
+      !r ? '–' : r.bad ? r.bad : r.ofs, !r || r.bad ? '–' : r.two ? r.scale : '1 (đo thêm khoảng khác)'];
+    const tr = document.createElement('tr');
+    for (const t of cells) { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }
+    body.appendChild(tr);
+  }
+}
+function calFeed(r) {
+  const d = calTrue();
+  for (let i = 0; i < 4; ++i) {
+    const raw = r[i];
+    if (!(raw > 0)) { calWin[i].length = 0; calLock[i] = null; continue; }  // -1 / -2: vat da roi di
+    if (calLock[i] !== null && Math.abs(raw - calLock[i]) > CAL.awayMm) calLock[i] = null;
+    if (!(d > 0) || calLock[i] !== null) { calWin[i].length = 0; continue; }
+    calWin[i].push(raw); if (calWin[i].length > CAL.window) calWin[i].shift();
+    if (calWin[i].length < CAL.window) continue;
+    const med = calMedian(calWin[i]);
+    if (Math.max(...calWin[i]) - Math.min(...calWin[i]) > 2 * CAL.stillMm || calWin[i].some((v) => Math.abs(v - med) > CAL.stillMm)) continue;
+    if (Math.abs(med - d) > 100 + 0.5 * d) continue;  // khong phai vat hieu chuan (tuong / vat khac)
+    calWin[i].length = 0; calLock[i] = med;
+    calCaps[i].push({ d, raw: med }); if (calCaps[i].length > CAL.keep) calCaps[i].shift();
+    try { localStorage.setItem('dk_tofcal_caps', JSON.stringify(calCaps)); } catch (e) {}
+    const f = calFit(calCaps[i]);
+    calLogAdd(`${CAL_NAMES[i]}: thật ${d} mm, đo ${med} mm (chênh ${med - d > 0 ? '+' : ''}${(med - d).toFixed(1)})` +
+      (f.bad ? ` → ${f.bad}` : ` → OFFSET ${f.ofs}, SCALE ${f.scale}${f.two ? '' : ' (1 khoảng cách)'}, ${calCaps[i].length} mẫu`));
+    calRender();
+  }
+}
+$('calD').addEventListener('input', () => {
+  for (let i = 0; i < 4; ++i) { calWin[i].length = 0; calLock[i] = null; }
+  try { localStorage.setItem('dk_tofcal_d', $('calD').value); } catch (e) {}
+});
+try { $('calD').value = localStorage.getItem('dk_tofcal_d') || ''; } catch (e) {}
+$('calLog').textContent = calLogLines.slice().reverse().join('\n');
+calRender();
 $('tSend').onclick = () => {
   const v = tuneValues();
   if (!v) { say('Có ô tinh chỉnh chưa phải số. Dùng dấu chấm, ví dụ 0.018'); return; }
