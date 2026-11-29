@@ -57,6 +57,14 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 .tgroup { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--tape); margin-top: 6px; }
 .tune .hint { font-size: 11px; opacity: .75; line-height: 1.3; }
 .tauto { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--dim); }
+.tof { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+.tof th, .tof td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+.tof th:first-child, .tof td:first-child { text-align: left; }
+.tof th { color: var(--dim); font-weight: 500; }
+.tof .st-BLOCK { color: var(--fault); font-weight: 600; }
+.tof .st-SLOW, .tof .st-WARN, .tof .st-STALE, .tof .st-NODATA { color: var(--warn); }
+.tof .st-OK { color: var(--ok); }
+.tof .st-OFF { color: var(--dim); }
 #flags { margin-top: 8px; min-height: 22px; }
 .disabled-note { color: var(--dim); text-align: center; margin: 6px 0 12px; }
 
@@ -152,6 +160,12 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
         <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">Phải thẳng</div></div>
         <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">Phải chéo</div></div>
       </div>
+      <table class="tof num" id="tofTab">
+        <thead><tr><th>Cảm biến</th><th>RAW</th><th>FILTERED</th><th>STATUS</th><th>AGE_MS</th></tr></thead>
+        <tbody id="tofBody"></tbody>
+      </table>
+      <label class="tauto"><input type="checkbox" id="tofLog"> Hiện RAW / FILTERED / STATUS / AGE_MS từ xe (xe gửi thêm 3 dòng/giây)</label>
+      <p class="num" style="margin:6px 0 0;font-size:11px;color:var(--dim)">RAW: số đo thô (-1 không có mẫu hợp lệ, -2 cảm biến tắt). FILTERED: median 3 mẫu sau OFFSET / SCALE. AGE_MS: tuổi mẫu mới nhất. Tinh chỉnh ngưỡng ở khung "Tinh chỉnh motor" bên trên, nhóm ToF.</p>
     </div>
 
     <div class="panel two">
@@ -260,6 +274,7 @@ function line(s) {
     note('Xe đã trả lời sau ' + Math.round(performance.now() - pingAt) + ' ms: tín hiệu đọc được', 'ok'); pingAt = 0;
   } else if (f[0] === '#RC_READY') { note('Gyro đã hiệu chuẩn xong, xe sẵn sàng', 'ok'); setTimeout(() => tuneAuto('xe vừa sẵn sàng'), 200); }
   else if (f[0] === '#PARAM') onParam(f);
+  else if (f[0] === '#TOF') onTof(f);
   else if (f[0] === '#ERR' && f[1] === 'PARAM') note('Xe không có thông số này: nạp lại dieu_khien_web bản mới', 'warn');
   else if (f[0] === '#ERR' && f[1] === 'UNKNOWN_COMMAND' && !tuneSeen) note('Xe chưa hiểu lệnh tinh chỉnh: nạp lại dieu_khien_web bản mới (có $GET / $SET)', 'warn');
   else if (f[0] === '#WARN' && f[1] === 'NO_GYRO') note('MPU6050 không gửi số liệu: xe vẫn lái được, hướng xe tính bằng encoder (kém chính xác hơn). Kiểm tra dây MPU.', 'warn');
@@ -560,7 +575,8 @@ function render() {
   $('pose').textContent = L ? `x ${fmt(L.x)}  y ${fmt(L.y)} mm, hướng ${fmt(L.yaw, 1)}°` : 'x – y – mm, hướng –';
   const fl = L ? L.flag : '';
   $('flags').innerHTML = !L ? '' : fl === 'CALIB' ? '<span class="warn">Đang hiệu chuẩn gyro: để xe đứng yên 2 s</span>'
-    : fl === 'BLOCK' ? '<span class="bad">Vật phía trước gần hơn 90 mm: không cho tiến, chỉ lùi hoặc quay</span>'
+    : fl === 'BLOCK' ? '<span class="bad">Cảm biến ToF thấy vật quá gần: không cho tiến, chỉ lùi hoặc quay</span>'
+    : fl === 'SLOW' ? '<span class="warn">Vật ở gần phía trước: xe đang giảm tốc</span>'
     : fl === 'STALL' ? '<span class="bad">Bánh không quay dù có PWM: đã dừng. Thả phím để chạy lại.</span>'
     : '<span class="ok">Sẵn sàng</span>';
 }
@@ -637,10 +653,34 @@ const TUNE_GROUPS = [
     ['CPM_R', 'Xung/mm phải', 0.001, 5.498, 'Như trên, bánh phải.'],
     ['TRACK_MM', 'Khoảng cách 2 bánh (mm)', 1, 90, 'Dùng tính hướng xe khi mất gyro (NO_GYRO).']]],
   ['An toàn', [
-    ['BLOCK_MM', 'Chặn tiến khi VL53 < (mm)', 5, 90, 'VL53 thẳng thấy vật gần hơn thì không cho tiến. 0 = tắt.'],
+    ['BLOCK_MM', 'Chặn tiến: công tắc chung', 5, 180, 'Chỉ là công tắc: 0 = tắt mọi chặn tiến. Ngưỡng thật nằm ở các nhóm ToF bên dưới (BLOCK_L, BLOCK_R...).'],
     ['STALL_PWM', 'Kẹt bánh: PWM lớn hơn', 1, 45, 'Có PWM này mà bánh không quay ...'],
     ['STALL_MS', 'Kẹt bánh: sau (ms)', 50, 800, '... quá thời gian này thì xe dừng (STALL).'],
     ['DEADMAN_MS', 'Mất lệnh lái thì dừng sau (ms)', 50, 400, 'Web gửi lệnh 10 lần/s; tăng nếu BLE chập chờn.']]],
+  ['ToF · ngưỡng chặn tiến (mm)', [
+    ['BLOCK_L_DIAG', 'Chặn: trái chéo (J8)', 1, 150, 'Chéo nhiễu hơn nên ngưỡng thấp hơn. Chỉ chặn khi đi thẳng hoặc đang rẽ về phía đó. 0 = cảm biến này không chặn.'],
+    ['BLOCK_L', 'Chặn: trái thẳng (J9)', 1, 180, '2 mẫu mới liên tiếp gần hơn mức này thì không cho tiến. 0 = không chặn.'],
+    ['BLOCK_R', 'Chặn: phải thẳng (J10)', 1, 180, 'Như trái thẳng.'],
+    ['BLOCK_R_DIAG', 'Chặn: phải chéo (J11)', 1, 150, 'Như trái chéo.'],
+    ['HYSTERESIS_MM', 'Trễ nhả chặn (mm)', 1, 30, 'Đang chặn thì FILTERED phải xa hơn ngưỡng + số này mới cho tiến lại: tránh chặn / nhả liên tục.'],
+    ['TOF_NEAR_MM', 'Quá gần: chặn ngay (mm)', 1, 90, '1 mẫu gần hơn mức này là chặn ngay, không đợi xác nhận.'],
+    ['TOF_CONFIRM', 'Số mẫu mới để xác nhận', 1, 2, 'Từ 1 đến 3. Mẫu nhiễu lẻ không làm xe dừng.'],
+    ['TOF_DIAG_USE', 'Cảm biến chéo được chặn (1 / 0)', 1, 1, '0 = chỉ 2 cảm biến thẳng chặn (hết dừng vì tường bên cạnh).']]],
+  ['ToF · giảm tốc và cảnh báo', [
+    ['TOF_SLOW_MM', 'Giảm tốc khi vật < (mm)', 1, 250, 'Chỉ 2 cảm biến thẳng. Tốc độ giảm dần tới TOF_SLOW_PCT khi tới sát ngưỡng chặn. Đường trống thì giữ nguyên tốc độ.'],
+    ['TOF_SLOW_PCT', 'Tốc độ thấp nhất khi giảm tốc (%)', 1, 40, 'Phần trăm tốc độ gốc.'],
+    ['TOF_WARNING_MM', 'Cảnh báo khi vật < (mm)', 1, 400, 'Chỉ hiện WARN trong bảng ToF, xe không đổi tốc độ.'],
+    ['TOF_MAX_MM', 'Khoảng cách tối đa (mm)', 10, 1200, 'Số đo xa hơn coi là không hợp lệ.'],
+    ['TOF_STALE_MS', 'Số đo cũ sau (ms)', 10, 150, 'Quá thời gian này không có mẫu mới: STALE, không dùng để giảm tốc.']]],
+  ['ToF · hiệu chỉnh từng cảm biến: số đo = (RAW − OFFSET) × SCALE', [
+    ['TOF_OFS_L_DIAG', 'OFFSET trái chéo (mm)', 0.5, 0, 'Chưa hiệu chuẩn: để 0. OFFSET = số đo − khoảng thật.'],
+    ['TOF_OFS_L', 'OFFSET trái thẳng (mm)', 0.5, 0, ''],
+    ['TOF_OFS_R', 'OFFSET phải thẳng (mm)', 0.5, 0, ''],
+    ['TOF_OFS_R_DIAG', 'OFFSET phải chéo (mm)', 0.5, 0, ''],
+    ['TOF_SCALE_L_DIAG', 'SCALE trái chéo', 0.01, 1, 'Chưa hiệu chuẩn: để 1.'],
+    ['TOF_SCALE_L', 'SCALE trái thẳng', 0.01, 1, ''],
+    ['TOF_SCALE_R', 'SCALE phải thẳng', 0.01, 1, ''],
+    ['TOF_SCALE_R_DIAG', 'SCALE phải chéo', 0.01, 1, '']]],
 ];
 const TUNE = TUNE_GROUPS.flatMap(([, list]) => list);
 const TUNE_DEF = Object.fromEntries(TUNE.map(([k, , , d]) => [k, d]));
@@ -680,11 +720,17 @@ function tuneSend(v, base, why) {
   keys.forEach((k, n) => setTimeout(() => send(`$SET,${k},${v[k]}`), 60 * n));
   $('tStat').textContent = keys.length ? 'Đã gửi ' + (why || '') + ': ' + keys.map((k) => k + '=' + v[k]).join(', ')
                                       : 'Không có thông số nào khác với xe đang dùng.';
+  if (keys.length) setTimeout(() => {  // doi chieu: xe tra #PARAM lai gia tri that (da bi ep vao khoang cho phep chua)
+    const diff = keys.filter((k) => carTune[k] === undefined || Math.abs(carTune[k] - v[k]) > 1e-4 + 1e-3 * Math.abs(v[k]));
+    if (diff.length) note('Xe trả về khác giá trị đã gửi: ' + diff.map((k) => k + ' ' + v[k] + ' → ' + (carTune[k] === undefined ? 'chưa nhận' : carTune[k])).join(', ') + ' (xe giới hạn trong khoảng cho phép, hoặc chưa kịp trả lời)', 'warn');
+    else note('Xe xác nhận đã nhận ' + keys.length + ' thông số', 'ok');
+  }, 900 + 60 * keys.length);
   return keys.length;
 }
 // Ket noi / xe vua san sang: doc ($GET) roi gui lai ban da luu (chi cac so khac voi xe).
 function tuneAuto(why) {
   if (!link) return;
+  if ($('tofLog').checked) setTimeout(tofLogSend, 300);  // xe vua bat: TOF_LOG ve 0, bat lai
   for (const k of Object.keys(carTune)) delete carTune[k];
   send('$GET');
   const s = tuneSaved();
@@ -693,11 +739,24 @@ function tuneAuto(why) {
     if (!link) return;
     const n = tuneSend(s, tuneSeen ? carTune : TUNE_DEF, why);
     if (n) note('Đã tự gửi lại ' + n + ' thông số tinh chỉnh (' + why + ')', 'ok');
-  }, 1600);
+  }, 3500);  // firmware gui 46 thong so, 60 ms / dong: doi du de carTune day truoc khi so sanh
+}
+const TOF_NAMES = ['Trái chéo (J8)', 'Trái thẳng (J9)', 'Phải thẳng (J10)', 'Phải chéo (J11)'];
+function onTof(f) {  // #TOF,ms, [raw,filtered,status,age_ms,hw] x 4
+  if (f.length < 22) return;
+  const body = $('tofBody'); body.innerHTML = '';
+  for (let i = 0; i < 4; ++i) {
+    const raw = +f[2 + i * 5], filt = +f[3 + i * 5], st = f[4 + i * 5], age = +f[5 + i * 5], hw = f[6 + i * 5];
+    const tr = document.createElement('tr');
+    const cells = [TOF_NAMES[i], raw === -2 ? 'tắt' : raw >= 0 ? raw : '–', filt >= 0 ? filt : '–', st, age >= 9999 ? '–' : age];
+    cells.forEach((c, j) => { const td = document.createElement('td'); td.textContent = c; if (j === 3) td.className = 'st-' + st; if (j === 3 && hw !== '255') td.title = 'mã trạng thái VL53: ' + hw; tr.appendChild(td); });
+    body.appendChild(tr);
+  }
 }
 function onParam(f) {
   const k = f[1], v = +f[2];
   if (!/^[A-Z][A-Z0-9_]*$/.test(k) || !Number.isFinite(v)) return;
+  if (k === 'TOF_LOG') { $('tofLog').checked = v > 0.5; return; }  // cong tac rieng, khong phai o tinh chinh
   carTune[k] = v; tuneSeen = true;
   let i = $('t_' + k);
   if (!i) {  // thong so moi cua firmware ma web chua biet: van hien de sua
@@ -711,6 +770,9 @@ function onParam(f) {
   if (k === 'TARGET_L' && document.activeElement !== $('spd')) { $('spd').value = v; $('spd').oninput(); }
   $('tStat').textContent = 'Xe đang dùng ' + Object.keys(carTune).length + ' thông số (cập nhật ' + new Date().toLocaleTimeString('vi-VN') + ').';
 }
+function tofLogSend() { send('$SET,TOF_LOG,' + ($('tofLog').checked ? 1 : 0)); }
+$('tofLog').onchange = () => { try { localStorage.setItem('dk_toflog', $('tofLog').checked ? '1' : '0'); } catch (e) {} tofLogSend(); };
+try { $('tofLog').checked = localStorage.getItem('dk_toflog') === '1'; } catch (e) {}
 $('tSend').onclick = () => {
   const v = tuneValues();
   if (!v) { say('Có ô tinh chỉnh chưa phải số. Dùng dấu chấm, ví dụ 0.018'); return; }
