@@ -285,7 +285,7 @@ function connected(name) {
     // firmware cu khong tra #PARAM: gui toc do nhu truoc
     setTimeout(() => { tuneAuto('vừa kết nối'); setTimeout(() => { if (link && !tuneSeen) sendSpeed(); }, 1200); }, 900);
     const b0 = bytes;
-    setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 6 s không nhận được byte nào từ xe. Trên Mac: đóng hết tab xem_xe / dieu_khien khác, tắt-bật Bluetooth của Mac rồi nối lại. Kiểm tra: (1) xe đã nạp dieu_khien_web.cpp và đang bật; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND. Với xe_full.cpp chiều xe → điện thoại hầu như không dùng, nên dây này có thể chưa từng được thử.'); }, 6000);
+    setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) xe đã nạp dieu_khien_web.cpp và đang bật; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND. Với xe_full.cpp chiều xe → điện thoại hầu như không dùng, nên dây này có thể chưa từng được thử.'); }, 3000);
   }
   else { release(); note('Đã ngắt kết nối', 'warn'); }
 }
@@ -366,7 +366,7 @@ async function reconnect(dev) {
   $('sig').textContent = 'Đang nối lại…'; $('sig').className = 'warn';
   for (let k = 0; k < 10; ++k) {
     await new Promise((r) => setTimeout(r, 2000));
-    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) { try { dev.gatt.disconnect(); } catch (_) {} }
+    try { await openBle(dev); note('Đã nối lại BLE', 'ok'); return; } catch (e) {}
   }
   connected(null);
   say('Không nối lại được. Nếu lần nào chạy motor cũng mất kết nối thì nguồn đang bị sụt: xem gợi ý trong Thông báo.');
@@ -377,49 +377,22 @@ async function connectBle() {
   let dev;
   try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: UART }); }
   catch (e) { if (e.name !== 'NotFoundError') say('Không mở được Bluetooth trong trang này: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.'); return; }
-  // Module hay ngat ngay sau khi noi ("GATT Server is disconnected"), macOS hay treo 1 buoc noi: bo ket noi do dang
-  // (neu khong, trinh duyet van giu module, bieu tuong Bluetooth tren tab van sang) roi thu lai, toi da 3 lan.
-  // (Giong xem_xe.html, ban da chay tren Mac.)
-  for (let k = 0; k < 3; ++k) {
-    try { await openBle(dev); return; }
-    catch (e) {
-      try { dev.gatt.disconnect(); } catch (_) {}
-      if (k === 2) { say('Không kết nối được BLE: ' + e.message + '. Đóng tab xem_xe / app điện thoại đang nối module, tắt-bật lại xe, để máy gần xe rồi thử lại.'); return; }
-      note('Nối BLE lỗi (' + e.message + '), thử lại lần ' + (k + 2) + '…', 'warn');
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
+  try { await openBle(dev); }
+  catch (e) { say('Không kết nối được BLE: ' + e.message + '. Tắt app điện thoại đang nối module, để máy gần xe rồi thử lại.'); }
 }
-// Moi buoc noi BLE co han gio: tren macOS gatt.connect / doc dich vu / bat notify co the treo mai.
-const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('quá ' + ms / 1000 + ' s chờ ' + what)), ms))]);
-// Dich vu UART biet truoc dung truoc: macOS co the liet ke dich vu theo thu tu khac Windows (chon nham kenh = noi duoc ma khong co du lieu).
-const uartRank = (uuid) => { const i = UART.findIndex((u) => (typeof u === 'number' ? '0000' + u.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb' : u) === uuid); return i < 0 ? 99 : i; };
 async function openBle(dev) {
   {
-    note('Đang nối module ' + (dev.name || '') + '…');
-    const server = await withTimeout(dev.gatt.connect(), 10000, 'module trả lời');
-    note('Đã nối module, đang tìm kênh truyền chữ…');
+    const server = await dev.gatt.connect();
     let rx = null, tx = null;
-    const svcs = (await withTimeout(server.getPrimaryServices(), 8000, 'danh sách dịch vụ')).sort((a, b) => uartRank(a.uuid) - uartRank(b.uuid));
-    for (const svc of svcs) {
-      const cs = await withTimeout(svc.getCharacteristics(), 5000, 'đặc tính của dịch vụ');
+    for (const svc of await server.getPrimaryServices()) {
+      const cs = await svc.getCharacteristics();
       const n = cs.find((c) => c.properties.notify || c.properties.indicate), w = cs.find((c) => c.properties.writeWithoutResponse || c.properties.write);
       if (n && w) { rx = n; tx = w; note('Kênh BLE: dịch vụ ' + svc.uuid.slice(4, 8) + ', nhận ' + n.uuid.slice(4, 8) + ', gửi ' + w.uuid.slice(4, 8)); break; }
     }
     if (!rx) { dev.gatt.disconnect(); throw new Error('không có kênh truyền chữ (nếu là HC-05 thường: ghép đôi trong Windows rồi dùng Kết nối cổng COM)'); }
     const dec = new TextDecoder();
     if (!rx._listening) { rx._listening = true; rx.addEventListener('characteristicvaluechanged', (e) => feed(dec.decode(e.target.value, { stream: true }))); }
-    await withTimeout(rx.startNotifications(), 5000, 'bật nhận dữ liệu');
-    // macOS: lan bat notify dau doi khi khong an (dac tinh vua duoc tab khac / lan noi truoc dang ky):
-    // 2,5 s chua co byte nao thi tat-bat lai notify 1 lan.
-    const b0 = bytes;
-    setTimeout(async () => {
-      if (link && bytes === b0) {
-        note('Đã nối mà chưa có dữ liệu: bật lại kênh nhận…', 'warn');
-        try { await withTimeout(rx.stopNotifications(), 3000, 'tắt nhận'); } catch (e) {}
-        try { await withTimeout(rx.startNotifications(), 5000, 'bật nhận dữ liệu'); } catch (e) { note('Bật lại kênh nhận lỗi: ' + e.message, 'warn'); }
-      }
-    }, 2500);
+    await rx.startNotifications();
     let queue = Promise.resolve();
     const nr = tx.properties.writeWithoutResponse;
     link = {
