@@ -223,8 +223,9 @@ function isReset(s) {
   }
   return false;
 }
+let pwmRun = 0, runEndedAt = -1e9;
 function endRun(why) {
-  lastRun = runLog; runLog = null;
+  lastRun = runLog; runLog = null; runEndedAt = performance.now(); pwmRun = 0;
   note('Đã xong log lần chạy (' + why + '): ' + lastRun.length + ' dòng, đang tải file', 'ok');
   download('lan_chay', lastRun);
 }
@@ -238,11 +239,21 @@ function rec(s) {
     if (!again) { allLog.length = 0; note('Xe vừa khởi động lại (RS): log liên tục bắt đầu lại', 'warn'); }
   }
   allLog.push(t); if (allLog.length > ALL_MAX) allLog.splice(0, 50000);
-  if (s.startsWith('#ROUTE_STARTED')) { runLog = [t]; runEnd = false; note('Bắt đầu ghi log lần chạy (SW1)', 'ok'); }
-  else if (runLog) {
+  // Bat dau lan chay: #ROUTE_STARTED co the mat / dinh vao dong khac qua BLE (xe gui don ~40 dong luc xuat phat),
+  // nen nhan them #PATH_SEG,0 / #START_POSE (chi gui luc bam SW1) va motor chay >= 3 dong so lieu lien tiep.
+  const csv = s[0] !== '#' ? s.split(',') : null;
+  pwmRun = csv && csv.length >= 13 && (+csv[11] || +csv[12]) ? pwmRun + 1 : csv ? 0 : pwmRun;
+  if (!runLog) {
+    const mark = /#ROUTE_STARTED|#PATH_SEG,0,|#START_POSE/.test(s);
+    if (mark || (pwmRun >= 3 && performance.now() - runEndedAt > 5000)) {
+      runLog = allLog.slice(mark ? -1 : -12); runEnd = false;  // motor: lay ca vai dong ngay truoc
+      note('Bắt đầu ghi log lần chạy (SW1)', 'ok');
+    }
+  } else {
     runLog.push(t);
-    if (/^#ROUTE_(FINISHED|STOPPED|FAULT)$/.test(s)) runEnd = true;
-    else if (runEnd && s.startsWith('#STOP_REASON')) endRun('hết lộ trình');
+    if (/#ROUTE_(FINISHED|STOPPED|FAULT)/.test(s)) runEnd = true;
+    else if (runEnd && s.includes('#STOP_REASON')) endRun('hết lộ trình');
+    else if (s.includes('#WAIT_START') && runLog.length > 20) endRun('xe về chờ START');  // dong ket thuc bi mat
   }
   recDirty = true;
 }
