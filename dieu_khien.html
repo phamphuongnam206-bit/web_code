@@ -50,6 +50,11 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 .pad .stop { grid-column: 3; grid-row: 1; font-size: 13px; background: #7a2232; border-color: var(--fault); }
 .speed { display: flex; gap: 10px; align-items: center; }
 .speed input { flex: 1; accent-color: var(--tape); }
+.tune { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.tune label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
+.tune input { background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; min-width: 0; }
+.tune input.changed { border-color: var(--warn); }
+.tauto { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--dim); }
 #flags { margin-top: 8px; min-height: 22px; }
 .disabled-note { color: var(--dim); text-align: center; margin: 6px 0 12px; }
 
@@ -118,10 +123,23 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
       <p class="disabled-note" id="padNote">Giữ phím W A S D (hoặc phím mũi tên, hoặc nhấn giữ nút) để chạy, thả ra là xe dừng. Space để dừng.</p>
       <div class="speed">
         <label for="spd">Tốc độ</label>
-        <input type="range" id="spd" min="200" max="1500" step="50" value="600">
+        <input type="range" id="spd" min="200" max="1500" step="10" value="600">
         <span class="num" id="spdText">600 CPS</span>
       </div>
       <div id="flags"></div>
+    </div>
+
+    <div class="panel" id="tunePanel">
+      <h2>Tinh chỉnh motor (sửa trực tiếp trên xe)</h2>
+      <div class="tune num" id="tuneGrid"></div>
+      <label class="tauto"><input type="checkbox" id="tAuto" checked> Tự gửi lại khi xe khởi động lại (xe chỉ nhớ tới lúc tắt nguồn)</label>
+      <div class="under">
+        <button id="tSend" disabled>Gửi xuống xe</button>
+        <button id="tGet" disabled>Đọc từ xe</button>
+        <button id="tDef" disabled>Về mặc định</button>
+        <button id="tCopy">Copy dạng code</button>
+      </div>
+      <p class="num" id="tStat" style="margin:8px 0 0;color:var(--dim)">Kết nối xe (dieu_khien_web) để đọc thông số.</p>
     </div>
 
     <div class="panel">
@@ -182,7 +200,7 @@ const MAP = {
   possible: [[14,1250,850],[15,1450,450],[16,1450,150],[17,1750,250]],
 };
 const MOUNTS = [[45, 25, 35.43], [45, 25, 0], [45, -25, 0], [45, -25, -35.43]];
-const CPM_L = 5.666, CPM_R = 5.124;  // env:dieu_khien_web
+let CPM_L = 6.040, CPM_R = 5.520;  // env:dieu_khien_web (29/11: 60,40 / 55,20 xung/cm); xe gui #PARAM,CPM_L/CPM_R
 
 let link = null, last = null, trail = [], mode = 'DRIVE', dirty = true;
 let bytes = 0, garbage = 0, good = 0, bad = 0, pingAt = 0;
@@ -238,7 +256,11 @@ function line(s) {
   if (f[0] === '#PONG') {
     $('msg').hidden = true;
     note('Xe đã trả lời sau ' + Math.round(performance.now() - pingAt) + ' ms: tín hiệu đọc được', 'ok'); pingAt = 0;
-  } else if (f[0] === '#RC_READY') note('Gyro đã hiệu chuẩn xong, xe sẵn sàng', 'ok');
+  } else if (f[0] === '#RC_READY') { note('Gyro đã hiệu chuẩn xong, xe sẵn sàng', 'ok'); setTimeout(() => tuneAuto('xe vừa sẵn sàng'), 200); }
+  else if (f[0] === '#PARAM') onParam(f);
+  else if (f[0] === '#ERR' && f[1] === 'PARAM') note('Xe không có thông số này: nạp lại dieu_khien_web bản mới', 'warn');
+  else if (f[0] === '#ERR' && f[1] === 'UNKNOWN_COMMAND' && !tuneSeen) note('Xe chưa hiểu lệnh tinh chỉnh: nạp lại dieu_khien_web bản mới (có $GET / $SET)', 'warn');
+  else if (f[0] === '#WARN' && f[1] === 'NO_GYRO') note('MPU6050 không gửi số liệu: xe vẫn lái được, hướng xe tính bằng encoder (kém chính xác hơn). Kiểm tra dây MPU.', 'warn');
   else if (f[0] === '#RC_HELLO') {
     if (good > 20) say('Xe vừa tự khởi động lại trong lúc đang nối: nguồn bị sụt khi motor chạy (xem cách sửa nguồn trong phần Thông báo). Để xe đứng yên 2 s cho gyro hiệu chuẩn lại.');
     else note('Xe vừa khởi động: để xe đứng yên khoảng 2 s cho gyro hiệu chuẩn', 'warn');
@@ -254,9 +276,12 @@ function line(s) {
 // ---------------- connect
 function connected(name) {
   const on = !!name;
-  $('bBle').disabled = $('bCom').disabled = $('bHc').disabled = on; $('bOff').disabled = !on;
+  $('bBle').disabled = $('bCom').disabled = $('bHc').disabled = on; $('bOff').disabled = !on; $('tSend').disabled = $('tGet').disabled = $('tDef').disabled = !on;
   if (on) {
-    note('Đã kết nối ' + name, 'ok'); setTimeout(ping, 700); sendSpeed();
+    note('Đã kết nối ' + name, 'ok'); setTimeout(ping, 700);
+    // thong so: gui lai ban da luu, hoac chi doc ($GET) de khong ghi de TARGET_L tren xe bang thanh toc do;
+    // firmware cu khong tra #PARAM: gui toc do nhu truoc
+    setTimeout(() => { tuneAuto('vừa kết nối'); setTimeout(() => { if (link && !tuneSeen) sendSpeed(); }, 1200); }, 900);
     const b0 = bytes;
     setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) xe đã nạp dieu_khien_web.cpp và đang bật; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND. Với xe_full.cpp chiều xe → điện thoại hầu như không dùng, nên dây này có thể chưa từng được thử.'); }, 3000);
   }
@@ -580,6 +605,77 @@ $('bDemo').onclick = () => {
     feed(`#RC,${t},DRIVE,${Math.round(x)},${Math.round(y)},${Math.round(hd * 10)},${eL},${eR},${Math.round(cpsL)},${Math.round(cpsR)},${Math.round(gyro * 10)},${Math.round(Math.abs(cpsL) / 14)},${Math.round(Math.abs(cpsR) / 13)},${r.join(',')},${Math.round(cpsL)},${Math.round(cpsR)},OK\r\n`);
   }, 200);
 };
+// ---------------- tinh chinh motor: $GET / $SET,TEN,GIA_TRI / $DEFAULTS (firmware dieu_khien_web)
+// Xe chi giu thong so trong RAM: web nho lan "Gui" cuoi (localStorage) va tu gui lai khi xe khoi dong lai.
+const TUNE = [
+  ['KP_L', 'Kp bánh trái', 0.001], ['KI_L', 'Ki bánh trái', 0.001],
+  ['KP_R', 'Kp bánh phải', 0.001], ['KI_R', 'Ki bánh phải', 0.001],
+  ['TARGET_L', 'Tốc độ trái (CPS)', 1], ['TARGET_R', 'Tốc độ phải (CPS)', 1],
+  ['CPM_L', 'Xung/mm trái', 0.001], ['CPM_R', 'Xung/mm phải', 0.001],
+];
+const TUNE_DEF = { KP_L: 0.018, KI_L: 0.08, KP_R: 0.018, KI_R: 0.08, TARGET_L: 600, TARGET_R: 548, CPM_L: 6.04, CPM_R: 5.52 };
+const carTune = {};
+let tuneSeen = false;
+function tuneSaved() { try { return JSON.parse(localStorage.getItem('dk_tune') || 'null'); } catch (e) { return null; } }
+function tuneSave(v) { try { localStorage.setItem('dk_tune', JSON.stringify(v)); } catch (e) {} }
+for (const [k, label, step] of TUNE) {
+  const l = document.createElement('label'); l.textContent = label + ' · ' + k;
+  const i = document.createElement('input'); i.type = 'number'; i.step = step; i.id = 't_' + k; i.inputMode = 'decimal';
+  i.value = (tuneSaved() || TUNE_DEF)[k] ?? TUNE_DEF[k];
+  i.oninput = () => i.classList.toggle('changed', carTune[k] !== undefined && +i.value !== carTune[k]);
+  l.appendChild(i); $('tuneGrid').appendChild(l);
+}
+function tuneValues() {
+  const v = {};
+  for (const [k] of TUNE) { const x = parseFloat(String($('t_' + k).value).replace(',', '.')); if (!Number.isFinite(x)) return null; v[k] = x; }
+  return v;
+}
+function tuneSend(v, why) {  // tung dong cach nhau 40 ms: khong lam tran bo dem UART cua xe
+  TUNE.forEach(([k], n) => setTimeout(() => send(`$SET,${k},${v[k]}`), 40 * n));
+  setTimeout(() => send('$GET'), 40 * TUNE.length + 60);
+  $('tStat').textContent = 'Đã gửi ' + (why || '') + ': ' + TUNE.map(([k]) => k + '=' + v[k]).join(', ');
+}
+function tuneAuto(why) {
+  const s = tuneSaved();
+  if (!link || !$('tAuto').checked || !s) { if (link) send('$GET'); return false; }
+  tuneSend(s, why); note('Đã tự gửi lại thông số tinh chỉnh (' + why + ')', 'ok');
+  return true;
+}
+function onParam(f) {
+  const k = f[1], v = +f[2];
+  if (!(k in TUNE_DEF) || !Number.isFinite(v)) return;
+  carTune[k] = v; tuneSeen = true;
+  const i = $('t_' + k);
+  if (document.activeElement !== i) { i.value = v; i.classList.remove('changed'); }
+  if (k === 'CPM_L') CPM_L = v;
+  if (k === 'CPM_R') CPM_R = v;
+  if (k === 'TARGET_L' && document.activeElement !== $('spd')) { $('spd').value = v; $('spd').oninput(); }
+  $('tStat').textContent = 'Xe đang dùng: ' + TUNE.map(([q]) => q + '=' + (carTune[q] ?? '?')).join(', ');
+}
+$('tSend').onclick = () => {
+  const v = tuneValues();
+  if (!v) { say('Có ô tinh chỉnh chưa phải số. Dùng dấu chấm, ví dụ 0.018'); return; }
+  tuneSave(v); tuneSend(v, 'xuống xe');
+};
+$('tGet').onclick = () => send('$GET');
+$('tDef').onclick = () => { try { localStorage.removeItem('dk_tune'); } catch (e) {} send('$DEFAULTS'); note('Xe về thông số mặc định (lúc nạp)', 'ok'); };
+$('tCopy').onclick = () => {
+  const v = tuneValues() || TUNE_DEF, d = (x, n) => Number(x).toFixed(n);
+  const text = [
+    `constexpr float KP_L = ${d(v.KP_L, 3)}f;`, `constexpr float KI_L = ${d(v.KI_L, 3)}f;`, '',
+    `constexpr float KP_R = ${d(v.KP_R, 3)}f;`, `constexpr float KI_R = ${d(v.KI_R, 3)}f;`, '',
+    `constexpr float TARGET_L = ${d(v.TARGET_L, 1)}f;`, `constexpr float TARGET_R = ${d(v.TARGET_R, 1)}f;`, '',
+    `constexpr float COUNTS_PER_MM_L = ${d(v.CPM_L, 3)}f;`, `constexpr float COUNTS_PER_MM_R = ${d(v.CPM_R, 3)}f;`,
+    `constexpr float RIGHT_RATIO = ${d(v.CPM_R / v.CPM_L, 5)}f;`].join('\n');
+  const ok = () => note('Đã copy thông số dạng code', 'ok');
+  const old = () => { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); ok(); } catch (e) { say('Không copy được'); } t.remove(); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, old); else old();
+};
+$('spd').addEventListener('change', () => {  // thanh toc do = TARGET_L: luu ca vao ban da gui (TARGET_R theo ti le)
+  const s = tuneSaved(); if (!s) return;
+  const v = +$('spd').value; s.TARGET_R = Math.round(s.TARGET_R * v / s.TARGET_L); s.TARGET_L = v; tuneSave(s);
+});
+
 window.__feed = feed;  // for testing
 window.__setLink = (l) => { link = l; connected('TEST'); };
 }
