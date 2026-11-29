@@ -54,6 +54,8 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 .tune label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--dim); }
 .tune input { background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; min-width: 0; }
 .tune input.changed { border-color: var(--warn); }
+.tgroup { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--tape); margin-top: 6px; }
+.tune .hint { font-size: 11px; opacity: .75; line-height: 1.3; }
 .tauto { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; color: var(--dim); }
 #flags { margin-top: 8px; min-height: 22px; }
 .disabled-note { color: var(--dim); text-align: center; margin: 6px 0 12px; }
@@ -607,69 +609,126 @@ $('bDemo').onclick = () => {
 };
 // ---------------- tinh chinh motor: $GET / $SET,TEN,GIA_TRI / $DEFAULTS (firmware dieu_khien_web)
 // Xe chi giu thong so trong RAM: web nho lan "Gui" cuoi (localStorage) va tu gui lai khi xe khoi dong lai.
-const TUNE = [
-  ['KP_L', 'Kp bánh trái', 0.001], ['KI_L', 'Ki bánh trái', 0.001],
-  ['KP_R', 'Kp bánh phải', 0.001], ['KI_R', 'Ki bánh phải', 0.001],
-  ['TARGET_L', 'Tốc độ trái (CPS)', 1], ['TARGET_R', 'Tốc độ phải (CPS)', 1],
-  ['CPM_L', 'Xung/mm trái', 0.001], ['CPM_R', 'Xung/mm phải', 0.001],
+// Moi nhom: [tieu de, [[ten, nhan, buoc, mac dinh, goi y], ...]]. Thu tu = thu tu gui (TARGET_L truoc TARGET_R).
+const TUNE_GROUPS = [
+  ['Bộ PI tốc độ bánh', [
+    ['KP_L', 'Kp bánh trái', 0.001, 0.018, 'Tăng: bánh bám tốc độ nhanh hơn. Quá cao: rung, giật.'],
+    ['KI_L', 'Ki bánh trái', 0.001, 0.08, 'Tăng: hết sai tốc độ lâu dài nhanh hơn. Quá cao: vọt lố, dao động chậm.'],
+    ['KP_R', 'Kp bánh phải', 0.001, 0.018, 'Như Kp bánh trái.'],
+    ['KI_R', 'Ki bánh phải', 0.001, 0.08, 'Như Ki bánh trái.'],
+    ['I_MAX', 'Trần phần I (PWM)', 1, 40, 'Giới hạn phần tích phân. Nhỏ quá: không bù đủ khi xe nặng.'],
+    ['FF_L', 'PWM khởi điểm trái (×)', 0.01, 1, 'Nhân bảng PWM tiến tiếp. >1 nếu bánh trái chậm lúc mới chạy.'],
+    ['FF_R', 'PWM khởi điểm phải (×)', 0.01, 1, 'Như trên, bánh phải.']]],
+  ['Tốc độ', [
+    ['TARGET_L', 'Tốc độ trái (CPS)', 1, 600, 'Chính là thanh Tốc độ ở trên.'],
+    ['TARGET_R', 'Tốc độ phải (CPS)', 1, 548, 'Chỉnh tới khi xe đi thẳng (≈ TARGET_L × CPM_R / CPM_L).'],
+    ['RAMP', 'Gia tốc (CPS/s)', 10, 1500, 'Lớn: bốc nhanh. Nhỏ: khởi động / dừng êm, đỡ trượt bánh.'],
+    ['PIVOT_CPS', 'Xoay tại chỗ A / D (CPS)', 10, 360, 'Tốc độ mỗi bánh khi xoay (tối đa 0,8 × TARGET_L).'],
+    ['ARC_INNER', 'Bánh trong khi W+A / W+D', 0.05, 0.35, '0 = quay quanh bánh trong, 1 = gần như đi thẳng.']]],
+  ['Motor / PWM', [
+    ['PWM_MAX', 'PWM tối đa (0–255)', 1, 130, 'Cao: mạnh hơn nhưng dễ sụt nguồn (mất BLE, xe khởi động lại).'],
+    ['DUTY_RISE', 'Tăng PWM tối đa (/s)', 10, 120, 'Nhỏ: tăng ga êm, đỡ sụt nguồn.'],
+    ['DUTY_FALL', 'Giảm PWM tối đa (/s)', 10, 400, 'Lớn: nhả ga nhanh.']]],
+  ['Giữ hướng khi đi thẳng (gyro)', [
+    ['HOLD_GAIN', 'Hệ số giữ hướng', 0.5, 10, 'CPS bù cho mỗi độ lệch. Cao: sửa nhanh nhưng dễ lắc.'],
+    ['HOLD_MAX', 'Bù hướng tối đa (× tốc độ)', 0.05, 0.3, 'Giới hạn chênh 2 bánh khi sửa hướng.']]],
+  ['Encoder', [
+    ['CPM_L', 'Xung/mm trái', 0.001, 6.04, 'Đẩy xe 1 m thẳng, lấy số xung trái / 1000.'],
+    ['CPM_R', 'Xung/mm phải', 0.001, 5.52, 'Như trên, bánh phải.'],
+    ['TRACK_MM', 'Khoảng cách 2 bánh (mm)', 1, 90, 'Dùng tính hướng xe khi mất gyro (NO_GYRO).']]],
+  ['An toàn', [
+    ['BLOCK_MM', 'Chặn tiến khi VL53 < (mm)', 5, 90, 'VL53 thẳng thấy vật gần hơn thì không cho tiến. 0 = tắt.'],
+    ['STALL_PWM', 'Kẹt bánh: PWM lớn hơn', 1, 45, 'Có PWM này mà bánh không quay ...'],
+    ['STALL_MS', 'Kẹt bánh: sau (ms)', 50, 800, '... quá thời gian này thì xe dừng (STALL).'],
+    ['DEADMAN_MS', 'Mất lệnh lái thì dừng sau (ms)', 50, 400, 'Web gửi lệnh 10 lần/s; tăng nếu BLE chập chờn.']]],
 ];
-const TUNE_DEF = { KP_L: 0.018, KI_L: 0.08, KP_R: 0.018, KI_R: 0.08, TARGET_L: 600, TARGET_R: 548, CPM_L: 6.04, CPM_R: 5.52 };
+const TUNE = TUNE_GROUPS.flatMap(([, list]) => list);
+const TUNE_DEF = Object.fromEntries(TUNE.map(([k, , , d]) => [k, d]));
 const carTune = {};
 let tuneSeen = false;
-function tuneSaved() { try { return JSON.parse(localStorage.getItem('dk_tune') || 'null'); } catch (e) { return null; } }
-function tuneSave(v) { try { localStorage.setItem('dk_tune', JSON.stringify(v)); } catch (e) {} }
-for (const [k, label, step] of TUNE) {
-  const l = document.createElement('label'); l.textContent = label + ' · ' + k;
-  const i = document.createElement('input'); i.type = 'number'; i.step = step; i.id = 't_' + k; i.inputMode = 'decimal';
-  i.value = (tuneSaved() || TUNE_DEF)[k] ?? TUNE_DEF[k];
-  i.oninput = () => i.classList.toggle('changed', carTune[k] !== undefined && +i.value !== carTune[k]);
-  l.appendChild(i); $('tuneGrid').appendChild(l);
+function tuneSaved() {
+  try { const s = JSON.parse(localStorage.getItem('dk_tune') || 'null'); return s ? Object.assign({}, TUNE_DEF, s) : null; } catch (e) { return null; }
 }
+function tuneSave(v) { try { localStorage.setItem('dk_tune', JSON.stringify(v)); } catch (e) {} }
+function tuneInput(k, label, step, hint, parent) {
+  const l = document.createElement('label');
+  const name = document.createElement('span'); name.textContent = label + ' · ' + k; l.appendChild(name);
+  const i = document.createElement('input'); i.type = 'number'; i.step = step; i.id = 't_' + k; i.inputMode = 'decimal'; i.title = hint || '';
+  i.value = (tuneSaved() || TUNE_DEF)[k] ?? '';
+  i.oninput = () => i.classList.toggle('changed', carTune[k] !== undefined && +i.value !== carTune[k]);
+  i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('tSend').onclick(); } };
+  l.appendChild(i);
+  if (hint) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = hint; l.appendChild(h); }
+  parent.appendChild(l);
+  return i;
+}
+for (const [title, list] of TUNE_GROUPS) {
+  const g = document.createElement('div'); g.className = 'tgroup'; g.textContent = title; $('tuneGrid').appendChild(g);
+  for (const [k, label, step, , hint] of list) tuneInput(k, label, step, hint, $('tuneGrid'));
+}
+function tuneKeys() { return TUNE.map(([k]) => k).concat(Object.keys(carTune).filter((k) => !(k in TUNE_DEF))); }
 function tuneValues() {
   const v = {};
-  for (const [k] of TUNE) { const x = parseFloat(String($('t_' + k).value).replace(',', '.')); if (!Number.isFinite(x)) return null; v[k] = x; }
+  for (const k of tuneKeys()) { const x = parseFloat(String($('t_' + k).value).replace(',', '.')); if (!Number.isFinite(x)) return null; v[k] = x; }
   return v;
 }
-function tuneSend(v, why) {  // tung dong cach nhau 40 ms: khong lam tran bo dem UART cua xe
-  TUNE.forEach(([k], n) => setTimeout(() => send(`$SET,${k},${v[k]}`), 40 * n));
-  setTimeout(() => send('$GET'), 40 * TUNE.length + 60);
-  $('tStat').textContent = 'Đã gửi ' + (why || '') + ': ' + TUNE.map(([k]) => k + '=' + v[k]).join(', ');
+// Gui nhung thong so khac voi `base` (xe dang dung), tung dong cach 60 ms: khong lam tran bo dem UART / BLE.
+function tuneSend(v, base, why) {
+  const keys = tuneKeys().filter((k) => v[k] !== undefined && (base[k] === undefined || Math.abs(v[k] - base[k]) > 1e-9));
+  keys.forEach((k, n) => setTimeout(() => send(`$SET,${k},${v[k]}`), 60 * n));
+  $('tStat').textContent = keys.length ? 'Đã gửi ' + (why || '') + ': ' + keys.map((k) => k + '=' + v[k]).join(', ')
+                                      : 'Không có thông số nào khác với xe đang dùng.';
+  return keys.length;
 }
+// Ket noi / xe vua san sang: doc ($GET) roi gui lai ban da luu (chi cac so khac voi xe).
 function tuneAuto(why) {
+  if (!link) return;
+  for (const k of Object.keys(carTune)) delete carTune[k];
+  send('$GET');
   const s = tuneSaved();
-  if (!link || !$('tAuto').checked || !s) { if (link) send('$GET'); return false; }
-  tuneSend(s, why); note('Đã tự gửi lại thông số tinh chỉnh (' + why + ')', 'ok');
-  return true;
+  if (!$('tAuto').checked || !s) return;
+  setTimeout(() => {
+    if (!link) return;
+    const n = tuneSend(s, tuneSeen ? carTune : TUNE_DEF, why);
+    if (n) note('Đã tự gửi lại ' + n + ' thông số tinh chỉnh (' + why + ')', 'ok');
+  }, 1600);
 }
 function onParam(f) {
   const k = f[1], v = +f[2];
-  if (!(k in TUNE_DEF) || !Number.isFinite(v)) return;
+  if (!/^[A-Z][A-Z0-9_]*$/.test(k) || !Number.isFinite(v)) return;
   carTune[k] = v; tuneSeen = true;
-  const i = $('t_' + k);
+  let i = $('t_' + k);
+  if (!i) {  // thong so moi cua firmware ma web chua biet: van hien de sua
+    if (!$('tOther')) { const g = document.createElement('div'); g.className = 'tgroup'; g.id = 'tOther'; g.textContent = 'Khác (firmware gửi lên)'; $('tuneGrid').appendChild(g); }
+    i = tuneInput(k, k, 'any', '', $('tuneGrid'));
+  }
+  if (f[3] !== undefined && f[4] !== undefined) { i.min = f[3]; i.max = f[4]; i.placeholder = f[3] + '–' + f[4]; }
   if (document.activeElement !== i) { i.value = v; i.classList.remove('changed'); }
   if (k === 'CPM_L') CPM_L = v;
   if (k === 'CPM_R') CPM_R = v;
   if (k === 'TARGET_L' && document.activeElement !== $('spd')) { $('spd').value = v; $('spd').oninput(); }
-  $('tStat').textContent = 'Xe đang dùng: ' + TUNE.map(([q]) => q + '=' + (carTune[q] ?? '?')).join(', ');
+  $('tStat').textContent = 'Xe đang dùng ' + Object.keys(carTune).length + ' thông số (cập nhật ' + new Date().toLocaleTimeString('vi-VN') + ').';
 }
 $('tSend').onclick = () => {
   const v = tuneValues();
   if (!v) { say('Có ô tinh chỉnh chưa phải số. Dùng dấu chấm, ví dụ 0.018'); return; }
-  tuneSave(v); tuneSend(v, 'xuống xe');
+  tuneSave(v); tuneSend(v, tuneSeen ? carTune : {}, 'xuống xe');
 };
 $('tGet').onclick = () => send('$GET');
 $('tDef').onclick = () => { try { localStorage.removeItem('dk_tune'); } catch (e) {} send('$DEFAULTS'); note('Xe về thông số mặc định (lúc nạp)', 'ok'); };
 $('tCopy').onclick = () => {
-  const v = tuneValues() || TUNE_DEF, d = (x, n) => Number(x).toFixed(n);
-  const text = [
-    `constexpr float KP_L = ${d(v.KP_L, 3)}f;`, `constexpr float KI_L = ${d(v.KI_L, 3)}f;`, '',
-    `constexpr float KP_R = ${d(v.KP_R, 3)}f;`, `constexpr float KI_R = ${d(v.KI_R, 3)}f;`, '',
-    `constexpr float TARGET_L = ${d(v.TARGET_L, 1)}f;`, `constexpr float TARGET_R = ${d(v.TARGET_R, 1)}f;`, '',
-    `constexpr float COUNTS_PER_MM_L = ${d(v.CPM_L, 3)}f;`, `constexpr float COUNTS_PER_MM_R = ${d(v.CPM_R, 3)}f;`,
-    `constexpr float RIGHT_RATIO = ${d(v.CPM_R / v.CPM_L, 5)}f;`].join('\n');
+  const v = tuneValues() || TUNE_DEF;
+  const num = (x) => { const s = String(+(+x).toPrecision(6)); return s.includes('.') ? s : s + '.0'; };
+  const line = (n, x) => `constexpr float ${n} = ${num(x)}f;`;
+  const main = ['KP_L', 'KI_L', 'KP_R', 'KI_R', 'TARGET_L', 'TARGET_R', 'CPM_L', 'CPM_R'];
+  const text = [line('KP_L', v.KP_L), line('KI_L', v.KI_L), '', line('KP_R', v.KP_R), line('KI_R', v.KI_R), '',
+    line('TARGET_L', v.TARGET_L), line('TARGET_R', v.TARGET_R), '',
+    line('COUNTS_PER_MM_L', v.CPM_L), line('COUNTS_PER_MM_R', v.CPM_R), line('RIGHT_RATIO', (v.CPM_R / v.CPM_L).toFixed(5)), '',
+    ...tuneKeys().filter((k) => !main.includes(k)).map((k) => line(k, v[k]))].join('\n');
   const ok = () => note('Đã copy thông số dạng code', 'ok');
   const old = () => { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); ok(); } catch (e) { say('Không copy được'); } t.remove(); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, old); else old();
+  window.__lastCopy = text;
 };
 $('spd').addEventListener('change', () => {  // thanh toc do = TARGET_L: luu ca vao ban da gui (TARGET_R theo ti le)
   const s = tuneSaved(); if (!s) return;
