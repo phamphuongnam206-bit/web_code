@@ -46,6 +46,10 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 #replayTime { flex: 1; min-width: 160px; accent-color: var(--tape); }
 #planLegend { color: #e3b7ff; }
 #replayEvents { max-width: 100%; }
+#mapExports { margin-top: 12px; display: grid; gap: 8px; }
+#mapRunTime { min-width: 0; background: var(--page); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+#mapCopies { margin: 0; padding: 0; list-style: none; }
+#mapCopies li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; overflow-wrap: anywhere; }
 
  /* driving pad */
 .pad { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(2, 64px); gap: 8px; justify-content: center; margin: 4px 0 12px; }
@@ -117,6 +121,15 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
     <output id="replayClock" for="replayTime">0,0 / 0,0 s</output>
     <label for="replayEvents">Sự kiện</label>
     <select id="replayEvents" disabled><option value="">Chọn sự kiện</option></select>
+  </div>
+  <div id="mapExports">
+    <div class="group">
+      <button id="bExportMap" type="button" disabled>Export map</button>
+      <label for="mapRunTime">Chạy lúc</label>
+      <input id="mapRunTime" type="text" maxlength="120" placeholder="Ví dụ 30/11 lúc 14:35">
+      <span id="mapExportStatus" role="status"></span>
+    </div>
+    <ul id="mapCopies" aria-label="Bản sao map trong tab này"></ul>
   </div>
 </section>
 
@@ -839,7 +852,7 @@ function selectReplay(index) {
   pause();
   const run = replayRuns[index];
   replay = run ? XeReplay.build(run) : null;
-  $('bReplayLog').disabled = $('bReplayCopy').disabled = !run?.rows.length;
+  $('bReplayLog').disabled = $('bReplayCopy').disabled = $('bExportMap').disabled = !run?.rows.length;
   $('replayExportStatus').textContent = '';
   const playable = Boolean(replay?.samples.length);
   $('replayTime').max = replay?.duration || 0;
@@ -897,6 +910,52 @@ $('bReplayCopy').onclick = () => {
   const rows = replayLogRows();
   if (!rows?.length) return;
   copyLog(rows, EMPTY_RUN, message => { $('replayExportStatus').textContent = message; });
+};
+const mapCopies = [];
+const rcColumns = '#WEB_MAP_RC_COLUMNS,#RC,time_ms,state,x_mm,y_mm,yaw_tenths_deg,encoder_left_total,encoder_right_total,actual_left_cps,actual_right_cps,rotation_z_tenths_deg_per_s,pwm_left,pwm_right,tof_j8_mm,tof_j9_mm,tof_j10_mm,tof_j11_mm,target_left_cps,target_right_cps,flag';
+function renderMapCopies() {
+  $('mapCopies').textContent = '';
+  for (const copy of mapCopies) {
+    const li = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = copy.time + ' · ' + fmt(copy.rows.length) + ' dòng';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '⧉ Copy';
+    button.setAttribute('aria-label', 'Sao chép bản map chạy lúc ' + copy.time);
+    button.onclick = () => copyLog(copy.rows, EMPTY_RUN, (message, status) => {
+      $('mapExportStatus').textContent = status === 'bad' ? 'Không sao chép được. Kiểm tra quyền clipboard của trình duyệt.' : message;
+    });
+    li.appendChild(label);
+    li.appendChild(button);
+    $('mapCopies').appendChild(li);
+  }
+}
+$('bExportMap').onclick = () => {
+  const run = replayRuns[Number($('replayRun').value)];
+  if (!run?.rows.length) return;
+  const input = $('mapRunTime');
+  const time = input.value.trim();
+  if (!time) {
+    $('mapExportStatus').textContent = 'Điền thời điểm chạy để lưu bản map.';
+    input.focus();
+    return;
+  }
+  const route = replay?.samples.length ? routeFor(replay.samples.at(-1).context) : [];
+  const metadata = JSON.stringify({runTime: time, incomplete: Boolean(run.incomplete), referenceRouteMm: route});
+  const rows = [
+    '#WEB_MAP,' + metadata,
+    rcColumns,
+    '#WEB_MAP_NOTES,#RC x_mm/y_mm are actual trajectory; ToF -1 means invalid sample; rotation source may be encoder unless YAW_SOURCE identifies it; #EVT records vehicle events',
+    ...run.rows
+  ];
+  const cleared = mapCopies.length >= 4;
+  if (cleared) mapCopies.length = 0;
+  mapCopies.push({time, rows});
+  input.value = '';
+  renderMapCopies();
+  $('mapExportStatus').textContent = (cleared ? 'Đã xóa 4 bản trước · ' : '') +
+    'Đã tạo bản map trong tab này';
 };
 $('bOpenLog').onclick = () => $('logFile').click();
 $('logFile').onchange = async e => {
