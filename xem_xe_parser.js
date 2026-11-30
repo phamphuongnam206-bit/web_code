@@ -42,6 +42,7 @@ const XeTelemetry = (() => {
       this.all = [];
       this.runs = [];
       this.config = new Map();
+      this.startBoundary = 0;
       this.trail = [];
       this.resetStatus();
     }
@@ -107,6 +108,7 @@ const XeTelemetry = (() => {
       if (this.active) {
         this.hasEnded = true;
         this.active.closed = true;
+        this.startBoundary = this.all.length;
       }
       this.active = null;
     }
@@ -116,7 +118,10 @@ const XeTelemetry = (() => {
         this.gap(this.active.ending ? 'Chưa nhận được pose cuối trước lượt mới' : 'Thiếu mốc kết thúc trước lượt mới');
         this.finish();
       }
-      const rows = Array.from(this.config.values());
+      // Keep the received startup burst in arrival order, including unrecognized firmware lines.
+      const startup = this.all.slice(this.startBoundary);
+      const alreadyIncluded = new Set(startup);
+      const rows = Array.from(this.config.values()).filter(row => !alreadyIncluded.has(row)).concat(startup);
       if (missing) rows.push('#WEB_LOG,Thiếu đầu lượt hoặc mất mốc RUN_START');
       this.active = {rows, ending: false, incomplete: missing};
       this.hasEnded = false;
@@ -151,6 +156,7 @@ const XeTelemetry = (() => {
         const segments = this.segments;
         const firmware = this.firmware;
         this.config.clear();
+        this.startBoundary = this.all.length;
         this.resetStatus();
         if (tag !== '#RC_HELLO' && (tag !== '#HELLO' || value === firmware)) this.segments = segments;
         this.trail = [];
@@ -172,7 +178,7 @@ const XeTelemetry = (() => {
         frame.pose = fieldPose((...keys) => keys.filter(key => key in this.fields).map(key => number(this.fields[key]))[0] ?? NaN, this.state);
       }
       const pose = frame.pose;
-      if (tag === '#RC' && !pose && this.active) this.gap('Mất một mẫu #RC do dòng lỗi');
+      if (tag === '#RC' && !pose) this.gap('Mất một mẫu #RC do dòng lỗi');
       if (frame.csvHeader) this.config.set('CSV_HEADER', raw);
       const configEvent = event && /^(ROUTE|FIELD|VL53_MASK|CONFIG|MODE|RUN_MODE)$/.test(state);
       if (/^#(PARAM|CONFIG|MODE|RUN_MODE|META|HELLO|RC_HELLO|RC_VL53_MASK)$/.test(tag) || configEvent) {
@@ -188,6 +194,7 @@ const XeTelemetry = (() => {
         this.begin(true);
       } else if (!this.active && (tag === '#START_POSE' || (tag === '#PATH_SEG' && value === '0') ||
           ((pose || event) && driving.test(pose?.mode || state)) ||
+          (pose && terminal.test(pose.mode) && !this.hasEnded && !terminal.test(this.state)) ||
           (pose && Number.isFinite(csvTime) && !this.hasEnded) ||
           (endEvent && !terminal.test(this.state)))) {
         this.begin(true);
@@ -255,6 +262,10 @@ const XeTelemetry = (() => {
         }
         this.track(pose, time ?? csvTime);
         this.lastPoseTime = time ?? csvTime;
+      }
+      if (!this.active && (tag === '#WAIT_START' || tag === '#RC_READY' ||
+          (tag === '#STATUS' && state === 'READY') || (pose?.fromRc && /^(READY|STOP|DONE|CALIB)$/.test(pose.mode)))) {
+        this.startBoundary = this.all.length;
       }
     }
 

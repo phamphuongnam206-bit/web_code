@@ -205,7 +205,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 
 <script src="ut_protocol.js?v=11290520"></script>
 <script src="xem_xe_routes.js"></script>
-<script src="xem_xe_parser.js"></script>
+<script src="xem_xe_parser.js?v=start-log-1"></script>
 <script src="xem_xe_replay.js"></script>
 <script>
 {
@@ -271,6 +271,7 @@ function feed(text) {
     }
     if (telemetry.runs.length !== count) {
       telemetry.runs.at(-1).recordedAt = new Date();
+      $('runSelect').value = '';
       const option = document.createElement('option');
       option.value = count;
       option.textContent = 'Lượt ' + (count + 1);
@@ -396,9 +397,8 @@ function connected(name) {
       awaitingResumeTime = true;
     }
     connectionLost = false;
-    note('Đã kết nối ' + name, 'ok');
-    const b0 = bytes;
-    setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) pin xe đủ (pin 2 cell ~8 V; 6 V là yếu) và đèn trên Blue Pill đang nhấp nháy; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND.'); }, 3000);
+    $('sig').textContent = 'Đã kết nối · Sẵn sàng nhận log, có thể bấm SW1';
+    note('Đã kết nối ' + name + ' · Sẵn sàng nhận log', 'ok');
   }
   else { release(); note('Đã ngắt kết nối', 'warn'); }
 }
@@ -560,8 +560,8 @@ setInterval(() => {
     if (rate) lastRxAt = performance.now();
     win.push(ok); if (win.length > 5) win.shift();
     const avg = win.reduce((a, b) => a + b, 0) / win.length;
-    if (performance.now() - lastRxAt > 4000) { s.textContent = 'Không có tín hiệu'; s.className = 'warn'; }
-    else { s.textContent = avg >= 1 ? `Tín hiệu tốt: ${Math.round(avg)} dòng/s` : 'Đã nối, xe đang chờ (ít dữ liệu)'; s.className = 'ok'; }
+    if (performance.now() - lastRxAt > 4000) { s.textContent = telemetry.active ? 'Đang chờ dữ liệu tiếp theo của lượt' : 'Đã kết nối · Chờ bấm SW1'; s.className = 'warn'; }
+    else { s.textContent = avg >= 1 ? `Tín hiệu tốt: ${Math.round(avg)} dòng/s` : 'Đã kết nối · Đang chờ xe gửi log'; s.className = 'ok'; }
   }
 }, 1000);
 
