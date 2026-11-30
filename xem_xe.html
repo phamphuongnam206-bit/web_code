@@ -106,7 +106,10 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
     <button id="bOpenLog">Mở file log</button>
     <input id="logFile" type="file" accept=".txt,.log,.csv" hidden>
     <label for="replayRun">Lượt</label><select id="replayRun" disabled></select>
+    <button id="bReplayLog" type="button" disabled>Lưu file log (.txt)</button>
+    <button id="bReplayCopy" type="button" disabled><span aria-hidden="true">⧉</span> Sao chép log</button>
     <span id="replayStatus" role="status"></span>
+    <span id="replayExportStatus" role="status"></span>
   </div>
   <div class="group">
     <button id="bPlay" disabled>Phát</button>
@@ -290,14 +293,15 @@ function selectedRun() {
   const selected = $('runSelect').value;
   return telemetry.runs[selected === '' ? telemetry.runs.length - 1 : Number(selected)];
 }
-function copyLog(rows, empty) {
+function copyLog(rows, empty, report = note) {
   if (!rows || !rows.length) { say(empty); return; }
   const text = logText(rows), count = rows.length;
-  const ok = () => note('Đã sao chép ' + count + ' dòng log', 'ok');
+  const ok = () => report('Đã sao chép ' + count.toLocaleString('vi-VN') + ' dòng log', 'ok');
+  const failed = () => report('Không sao chép được. Dùng nút lưu file .txt.', 'bad');
   const old = () => {
     const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy') ? ok() : note('Không sao chép được. Dùng nút tải file .txt.', 'bad'); } catch (e) { note('Không sao chép được. Dùng nút tải file .txt.', 'bad'); }
+    try { document.execCommand('copy') ? ok() : failed(); } catch (e) { failed(); }
     ta.remove();
   };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, old); else old();
@@ -833,7 +837,10 @@ function seek(ms) {
 }
 function selectReplay(index) {
   pause();
-  replay = replayRuns[index] ? XeReplay.build(replayRuns[index]) : null;
+  const run = replayRuns[index];
+  replay = run ? XeReplay.build(run) : null;
+  $('bReplayLog').disabled = $('bReplayCopy').disabled = !run?.rows.length;
+  $('replayExportStatus').textContent = '';
   const playable = Boolean(replay?.samples.length);
   $('replayTime').max = replay?.duration || 0;
   $('replayTime').disabled = $('bPlay').disabled = !playable || !replay.duration;
@@ -845,6 +852,7 @@ function selectReplay(index) {
   events.disabled = !playable || !replay.events.length;
   $('replayStatus').textContent = replaySource + (playable ?
     (replay.incomplete ? ' · Lượt ghi chưa đầy đủ' : '') : ' · Không tìm thấy mẫu tọa độ');
+  if (run?.rows.length) $('replayStatus').textContent += ' · ' + fmt(run.rows.length) + ' dòng log';
   seek(0);
 }
 function loadReplay(runs, index, source) {
@@ -875,6 +883,20 @@ $('bSaved').onclick = () => {
   ++fileRequest;
   const runs = telemetry.runs.filter(run => run.closed);
   loadReplay(runs, runs.indexOf(saved), 'Lượt vừa lưu');
+};
+function replayLogRows() {
+  return replayRuns[Number($('replayRun').value)]?.rows;
+}
+$('bReplayLog').onclick = () => {
+  const rows = replayLogRows();
+  if (!rows?.length) return;
+  download('xem_lai_luot_' + (Number($('replayRun').value) + 1), rows);
+  $('replayExportStatus').textContent = 'Đã tạo file .txt với ' + fmt(rows.length) + ' dòng log';
+};
+$('bReplayCopy').onclick = () => {
+  const rows = replayLogRows();
+  if (!rows?.length) return;
+  copyLog(rows, EMPTY_RUN, message => { $('replayExportStatus').textContent = message; });
 };
 $('bOpenLog').onclick = () => $('logFile').click();
 $('logFile').onchange = async e => {
