@@ -79,6 +79,7 @@ dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 
 dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 .wh.l .meter > div { background: var(--left); } .wh.r .meter > div { background: var(--right); }
 #log { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 150px; overflow: auto; }
+#rawMarkers { margin: 0 0 8px; padding: 8px; border-left: 3px solid var(--tape); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 #raw { margin: 0; max-height: 220px; overflow: auto; font-size: 12px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; color: var(--dim); }
 #log li { padding: 2px 0; border-bottom: 1px solid rgba(226, 236, 245, .06); }
 .ok { color: var(--ok); } .bad { color: var(--fault); } .warn { color: var(--warn); }
@@ -198,6 +199,11 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
         <select id="runSelect"><option value="">Lượt mới nhất</option></select>
         <span class="num" id="recStat" style="color:var(--dim);align-self:center"></span>
       </p>
+      <section id="rawMarkersPanel" hidden>
+        <h3>Đầu lượt và mốc bản đồ</h3>
+        <pre id="rawMarkers" class="num"></pre>
+      </section>
+      <h3>40 dòng mới nhất</h3>
       <pre id="raw" class="num"></pre>
     </div>
   </section>
@@ -274,6 +280,14 @@ function receiveLine(s) {
   const count = telemetry.runs.length;
   const previousRun = telemetry.active;
   telemetry.add(s, frame);
+  const run = telemetry.active || previousRun;
+  if (run && !frame.corrupt) {
+    const markers = run.markers ||= {};
+    if (frame.started) markers.start = s;
+    if (frame.pose && !markers.firstPose) markers.firstPose = s;
+    if (run.map && frame.tag === '#MAP_BEGIN') markers.mapBegin = s;
+    if (run.map && frame.tag === '#MAP_END') markers.mapEnd = s;
+  }
   if (previousRun?.closed) {
     previousRun.referenceRoute = routeFor(telemetry);
     if (replaying) renderMapCopies();
@@ -298,7 +312,7 @@ function receiveLine(s) {
   if (window.UTFeed) window.UTFeed(s + '\n');
   if (frame.reset || telemetry.pose || frame.pose) trail = telemetry.trail;
   line(s, frame);
-  recDirty = true;
+  recDirty = rawDirty = true;
   if (!replaying) dirty = true;
 }
 const telemetry = new XeTelemetry.Session();
@@ -337,7 +351,7 @@ $('bRunLog').onclick = () => download('lan_chay', selectedRun()?.rows);
 $('bAllLog').onclick = () => download('lien_tuc', telemetry.all);
 $('bRunCopy').onclick = () => copyLog(selectedRun()?.rows, EMPTY_RUN);
 $('bAllCopy').onclick = () => copyLog(telemetry.all, EMPTY_ALL);
-$('runSelect').onchange = () => { recDirty = true; };
+$('runSelect').onchange = () => { recDirty = rawDirty = true; };
 setInterval(() => {
   if (!recDirty) return; recDirty = false;
   $('bSaved').disabled = !latestSaved();
@@ -997,6 +1011,11 @@ $('bPlay').onclick = () => {
   if (dirty) { dirty = false; render(); }
   if (rawDirty) {
     rawDirty = false;
+    const markers = selectedRun()?.markers;
+    const pinned = markers ? [markers.start, markers.firstPose, markers.mapBegin, markers.mapEnd].filter(Boolean) : [];
+    $('rawMarkersPanel').hidden = !pinned.length;
+    const markerText = pinned.join('\n');
+    if ($('rawMarkers').textContent !== markerText) $('rawMarkers').textContent = markerText;
     const el = $('raw'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
     el.textContent = rawLines.join('\n') + (rawPart ? '\n' + rawPart : '');
     if (atEnd) el.scrollTop = el.scrollHeight;
