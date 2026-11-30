@@ -41,7 +41,13 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 .under { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; color: var(--dim); }
 .side { display: flex; flex-direction: column; gap: 12px; }
 
-/* driving pad */
+[hidden] { display: none !important; }
+#replayControls { margin: 14px 16px 0; }
+#replayTime { flex: 1; min-width: 160px; accent-color: var(--tape); }
+#planLegend { color: #e3b7ff; }
+#replayEvents { max-width: 100%; }
+
+ /* driving pad */
 .pad { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(2, 64px); gap: 8px; justify-content: center; margin: 4px 0 12px; }
 .pad button { font-size: 22px; font-weight: 600; padding: 0; }
 .pad button.on { background: var(--tape); color: #1b2a3a; border-color: var(--tape); }
@@ -56,6 +62,7 @@ main { display: grid; gap: 14px; padding: 14px 16px 24px; grid-template-columns:
 /* readings */
 .vl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .vl .val { font-size: 26px; font-weight: 600; text-align: center; }
+.vl .val.text { font-size: 13px; min-height: 30px; display: grid; place-items: center; }
 .vl .name { font-size: 12px; color: var(--dim); text-align: center; }
 .meter { height: 8px; background: rgba(226, 236, 245, .1); border-radius: 4px; overflow: hidden; margin-top: 6px; }
 .meter > div { height: 100%; width: 0; background: var(--beam); border-radius: 4px; }
@@ -89,15 +96,37 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   <span id="sig" class="num">Chưa kết nối</span>
 </header>
 <div id="msg" hidden></div>
+<nav class="modes" aria-label="Chế độ xem">
+  <button id="tabLive" aria-pressed="true">XEM XE TRỰC TIẾP</button>
+  <button id="tabReplay" aria-pressed="false">XEM LẠI LƯỢT CHẠY</button>
+</nav>
+<section id="replayControls" class="panel" aria-label="Phát lại log" hidden>
+  <div class="group">
+    <button id="bSaved" disabled>Lượt vừa lưu</button>
+    <button id="bOpenLog">Mở file log</button>
+    <input id="logFile" type="file" accept=".txt,.log,.csv" hidden>
+    <label for="replayRun">Lượt</label><select id="replayRun" disabled></select>
+    <span id="replayStatus" role="status"></span>
+  </div>
+  <div class="group">
+    <button id="bPlay" disabled>Phát</button>
+    <input id="replayTime" type="range" min="0" max="0" step="1" value="0" aria-label="Thời điểm phát lại" disabled>
+    <output id="replayClock" for="replayTime">0,0 / 0,0 s</output>
+    <label for="replayEvents">Sự kiện</label>
+    <select id="replayEvents" disabled><option value="">Chọn sự kiện</option></select>
+  </div>
+</section>
 
 
 <main>
   <section>
     <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
     <div class="under">
-      <button id="bZero" disabled title="Đặt xe đúng START rồi bấm: map vẽ lại xe từ START">Đưa vị trí về START</button>
-      <button id="bClear">Xóa vệt</button>
-      <span class="num" id="pose">x – y – mm, hướng –</span>
+      <button id="bZero" data-live disabled title="Đặt xe đúng START rồi bấm: map vẽ lại xe từ START">Đưa vị trí về START</button>
+      <button id="bClear" data-live>Xóa vệt</button>
+      <span class="num" id="pose">X – / Y – mm</span>
+      <span class="num" id="routePose"></span>
+      <span id="planLegend" hidden>◇ Điểm nhập lại tuyến dự kiến</span>
     </div>
   </section>
 
@@ -105,15 +134,16 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
     <div class="panel">
       <h2>Trạng thái xe</h2>
       <div id="flags"><span class="disabled-note">Chưa có dữ liệu.</span></div>
+      <div id="operation"></div>
     </div>
 
     <div class="panel">
       <h2>Cảm biến khoảng cách VL53L0X (mm)</h2>
       <div class="vl num">
-        <div><div class="val" id="r0">–</div><div class="meter" id="m0"><div></div></div><div class="name">Trái chéo</div></div>
-        <div><div class="val" id="r1">–</div><div class="meter" id="m1"><div></div></div><div class="name">Trái thẳng</div></div>
-        <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">Phải thẳng</div></div>
-        <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">Phải chéo</div></div>
+        <div><div class="val" id="r0">–</div><div class="meter" id="m0"><div></div></div><div class="name">J8 · Trái chéo</div></div>
+        <div><div class="val" id="r1">–</div><div class="meter" id="m1"><div></div></div><div class="name">J9 · Trái thẳng</div></div>
+        <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">J10 · Phải thẳng</div></div>
+        <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">J11 · Phải chéo</div></div>
       </div>
     </div>
 
@@ -135,24 +165,26 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
     <div class="panel">
       <h2>MPU6050</h2>
       <div class="two">
-        <div><div class="big num" id="gyro">–</div><div class="unit">tốc độ quay</div></div>
+        <div><div class="big num" id="gyro">–</div><div class="unit">tốc độ quay Z</div><div id="mpu" class="unit"></div></div>
         <div><div class="big num" id="yaw">–</div><div class="unit">hướng xe (90° là hướng lên)</div></div>
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel" data-live>
       <h2>Thông báo</h2>
       <ul id="log"></ul>
     </div>
 
-    <div class="panel">
+    <div class="panel" data-live>
       <h2>Dữ liệu xe gửi lên (xem trực tiếp, không cần lưu log)</h2>
       <p class="num" id="rawStat" style="margin:0 0 6px;color:var(--dim)">Chưa nhận byte nào</p>
       <p style="margin:0 0 8px;display:flex;flex-wrap:wrap;gap:8px">
-        <button id="bRunLog" type="button">Tải log lần chạy (SW1 → hết / RS)</button>
-        <button id="bRunCopy" type="button">Copy log lần chạy</button>
+        <button id="bRunLog" type="button">Tải log lần chạy (.txt)</button>
+        <button id="bRunCopy" type="button">Sao chép log lần chạy</button>
         <button id="bAllLog" type="button">Tải log liên tục</button>
-        <button id="bAllCopy" type="button">Copy log liên tục</button>
+        <button id="bAllCopy" type="button">Sao chép log liên tục</button>
+        <label for="runSelect">Lần chạy</label>
+        <select id="runSelect"><option value="">Lượt mới nhất</option></select>
         <span class="num" id="recStat" style="color:var(--dim);align-self:center"></span>
       </p>
       <pre id="raw" class="num"></pre>
@@ -160,6 +192,10 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   </section>
 </main>
 
+<script src="ut_protocol.js?v=11290520"></script>
+<script src="xem_xe_routes.js"></script>
+<script src="xem_xe_parser.js"></script>
+<script src="xem_xe_replay.js"></script>
 <script>
 {
 'use strict';
@@ -200,73 +236,68 @@ function rawFeed(text) {
   rawDirty = true;
 }
 function feed(text) {
-  if (window.UTFeed) window.UTFeed(text);
   rawFeed(text);
   bytes += text.length;
   for (let i = 0; i < text.length; ++i) { const c = text.charCodeAt(i); if ((c < 32 && c !== 10 && c !== 13) || c === 0xfffd) ++garbage; }
   pending += text;
   let i;
-  while ((i = pending.indexOf('\n')) >= 0) { const s = pending.slice(0, i).replace(/\r$/, ''); rec(s); line(s); pending = pending.slice(i + 1); }
-  if (pending.length > 2000) pending = '';
-}
-// ---------------- 2 log: lien tuc (moi dong tu luc mo trang) + lan chay (#ROUTE_STARTED -> #STOP_REASON)
-const allLog = [], ALL_MAX = 400000;
-let runLog = null, lastRun = null, runEnd = false, recDirty = true;
-const stamp = () => { const d = new Date(); return d.toLocaleTimeString('vi-VN', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
-// Nut RS tren STM32: xe khoi dong lai -> gui #HELLO / #CALIBRATING_GYRO, uptime trong #ID tut ve gan 0.
-let lastUptime = -1, resetAt = 0;
-function isReset(s) {
-  if (s.startsWith('#HELLO') || s.startsWith('#CALIBRATING_GYRO')) return true;
-  if (s.startsWith('#ID,')) {
-    const up = +s.split(',')[5];
-    if (Number.isFinite(up)) { const was = lastUptime; lastUptime = up; return was >= 0 && up + 1000 < was; }
-  }
-  return false;
-}
-let pwmRun = 0, runEndedAt = -1e9;
-function endRun(why) {
-  lastRun = runLog; runLog = null; runEndedAt = performance.now(); pwmRun = 0;
-  note('Đã xong log lần chạy (' + why + '): ' + lastRun.length + ' dòng, đang tải file', 'ok');
-  download('lan_chay', lastRun);
-}
-function rec(s) {
-  if (!s) return;
-  const t = stamp() + '\t' + s;
-  if (isReset(s)) {
-    const now = performance.now(), again = now - resetAt < 5000;  // #HELLO + #CALIBRATING_GYRO + #ID cua cung 1 lan RS
-    resetAt = now;
-    if (runLog) { runLog.push(t, stamp() + '\t--- RS: xe khoi dong lai ---'); endRun('bấm RS'); }
-    if (!again) { allLog.length = 0; note('Xe vừa khởi động lại (RS): log liên tục bắt đầu lại', 'warn'); }
-  }
-  allLog.push(t); if (allLog.length > ALL_MAX) allLog.splice(0, 50000);
-  // Bat dau lan chay: #ROUTE_STARTED co the mat / dinh vao dong khac qua BLE (xe gui don ~40 dong luc xuat phat),
-  // nen nhan them #PATH_SEG,0 / #START_POSE (chi gui luc bam SW1) va motor chay >= 3 dong so lieu lien tiep.
-  const csv = s[0] !== '#' ? s.split(',') : null;
-  pwmRun = csv && csv.length >= 13 && (+csv[11] || +csv[12]) ? pwmRun + 1 : csv ? 0 : pwmRun;
-  if (!runLog) {
-    const mark = /#ROUTE_STARTED|#PATH_SEG,0,|#START_POSE/.test(s);
-    if (mark || (pwmRun >= 3 && performance.now() - runEndedAt > 5000)) {
-      runLog = allLog.slice(mark ? -1 : -12); runEnd = false;  // motor: lay ca vai dong ngay truoc
-      note('Bắt đầu ghi log lần chạy (SW1)', 'ok');
+  let offset = 0;
+  while ((i = pending.indexOf('\n', offset)) >= 0) {
+    const s = pending.slice(offset, i).replace(/\r$/, '');
+    offset = i + 1;
+    if (!s) continue;
+    const frame = telemetry.parse(s);
+    if (awaitingResumeTime && frame.time !== undefined) {
+      telemetry.gap('Mẫu có uptime đầu tiên sau khi nối lại: ' + frame.time + ' ms');
+      awaitingResumeTime = false;
     }
-  } else {
-    runLog.push(t);
-    if (/#ROUTE_(FINISHED|STOPPED|FAULT)/.test(s)) runEnd = true;
-    else if (runEnd && s.includes('#STOP_REASON')) endRun('hết lộ trình');
-    else if (s.includes('#WAIT_START') && runLog.length > 20) endRun('xe về chờ START');  // dong ket thuc bi mat
+    const count = telemetry.runs.length;
+    telemetry.add(s, frame);
+    if (telemetry.runs.length !== count) {
+      const option = document.createElement('option');
+      option.value = count;
+      option.textContent = 'Lượt ' + (count + 1);
+      $('runSelect').appendChild(option);
+    }
+    if (frame.started) { shown = null; zeroRef = null; }
+    if (frame.reset) {
+      last = shown = null;
+      zeroRef = null;
+      if (window.UTSession) {
+        UTSession.trail = [];
+        UTSession.fields.clear();
+      }
+    }
+    if (window.UTFeed) window.UTFeed(s + '\n');
+    if (frame.reset || telemetry.pose || frame.pose) trail = telemetry.trail;
+    line(s, frame);
+    recDirty = true;
+    if (!replaying) dirty = true;
   }
-  recDirty = true;
+  pending = pending.slice(offset);
+  if (pending.length > 2000) {
+    telemetry.gap('Mất một dòng do thiếu ký tự xuống dòng');
+    pending = '';
+    recDirty = true;
+  }
 }
-const EMPTY_RUN = 'Chưa có log lần chạy: log này chỉ ghi từ lúc bấm SW1 (xe chạy) đến hết lộ trình hoặc RS. Bấm SW1 cho xe chạy trước.';
-const EMPTY_ALL = 'Log liên tục đang trống: chưa nhận dòng nào từ xe (kiểm tra đã Kết nối BLE chưa).';
+const telemetry = new XeTelemetry.Session();
+let recDirty = true;
+const EMPTY_RUN = 'Chưa có log lần chạy. Bấm SW1 trên xe để bắt đầu.';
+const EMPTY_ALL = 'Log liên tục đang trống.';
+const logText = rows => rows.join('\n') + '\n';
+function selectedRun() {
+  const selected = $('runSelect').value;
+  return telemetry.runs[selected === '' ? telemetry.runs.length - 1 : Number(selected)];
+}
 function copyLog(rows, empty) {
   if (!rows || !rows.length) { say(empty); return; }
-  const text = rows.join('\n') + '\n';
-  const ok = () => note('Đã copy ' + rows.length + ' dòng log', 'ok');
+  const text = logText(rows), count = rows.length;
+  const ok = () => note('Đã sao chép ' + count + ' dòng log', 'ok');
   const old = () => {
     const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy') ? ok() : note('Không copy được, dùng nút Tải', 'bad'); } catch (e) { note('Không copy được, dùng nút Tải', 'bad'); }
+    try { document.execCommand('copy') ? ok() : note('Không sao chép được. Dùng nút tải file .txt.', 'bad'); } catch (e) { note('Không sao chép được. Dùng nút tải file .txt.', 'bad'); }
     ta.remove();
   };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, old); else old();
@@ -275,34 +306,35 @@ function download(name, rows) {
   if (!rows || !rows.length) { say(name === 'lan_chay' ? EMPTY_RUN : EMPTY_ALL); return; }
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([rows.join('\n') + '\n'], { type: 'text/plain' }));
+  a.href = URL.createObjectURL(new Blob([logText(rows)], { type: 'text/plain' }));
   a.download = 'log_' + name + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.txt';
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const url = a.href;
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
-$('bRunLog').onclick = () => download('lan_chay', runLog || lastRun);
-$('bAllLog').onclick = () => download('lien_tuc', allLog);
-$('bRunCopy').onclick = () => copyLog(runLog || lastRun, EMPTY_RUN);
-$('bAllCopy').onclick = () => copyLog(allLog, EMPTY_ALL);
+$('bRunLog').onclick = () => download('lan_chay', selectedRun()?.rows);
+$('bAllLog').onclick = () => download('lien_tuc', telemetry.all);
+$('bRunCopy').onclick = () => copyLog(selectedRun()?.rows, EMPTY_RUN);
+$('bAllCopy').onclick = () => copyLog(telemetry.all, EMPTY_ALL);
+$('runSelect').onchange = () => { recDirty = true; };
 setInterval(() => {
   if (!recDirty) return; recDirty = false;
-  $('recStat').textContent = 'Liên tục: ' + allLog.length + ' dòng · ' + (runLog ? 'Đang ghi lần chạy: ' + runLog.length + ' dòng' : lastRun ? 'Lần chạy trước: ' + lastRun.length + ' dòng' : 'Chưa có lần chạy');
+  $('bSaved').disabled = !latestSaved();
+  const run = selectedRun();
+  $('recStat').textContent = 'Liên tục từ lúc kết nối · ' + telemetry.all.length + ' dòng · ' +
+    (run ? (run === telemetry.active ? 'Đang ghi · ' : '') + run.rows.length + ' dòng trong lượt' + (run.incomplete ? ' · Có đoạn bị thiếu' : '') : 'Chưa có lần chạy');
 }, 500);
 
-function line(s) {
-  if (!s) return;
+function line(s, frame) {
+  if (frame.corrupt) { ++bad; return; }
   const f = s.split(',');
-  if (f[0] === '#RC') {
-    if (f.length < 20) { ++bad; return; }
-    ++good; lastRcAt = performance.now(); rcGen = linkGen;
-    if (window.UTSession && trail === UTSession.trail) trail = [];  // lai tay: vet rieng, khong ghi vao vet chay that
-    const n = f.map(Number);
-    last = { fromRc: true, mode: f[2], x: n[3], y: n[4], yaw: n[5] / 10, encL: n[6], encR: n[7], cpsL: n[8], cpsR: n[9],
-             gyro: n[10] / 10, pwmL: n[11], pwmR: n[12], r: [n[13], n[14], n[15], n[16]], tgtL: n[17], tgtR: n[18], flag: f[19] };
-    const p = trail[trail.length - 1];
-    if (!p || Math.hypot(p[0] - last.x, p[1] - last.y) > 4) { trail.push([last.x, last.y]); if (trail.length > 6000) trail.shift(); }
+  if (frame.tag === '#RC' || frame.pose) {
+    if (!frame.pose) { ++bad; return; }
+    ++good;
+    if (frame.pose.fromRc) { lastRcAt = performance.now(); rcGen = linkGen; }
+    last = {...frame.pose};
+    trail = telemetry.trail;
     if (last.mode === 'DRIVE' || last.mode === 'HAND') setModeUi(last.mode, false);
-    dirty = true;
     return;
   }
   if (s[0] !== '#') { if (/^-?\d+(\.\d+)?,/.test(s) && f.slice(1).every(v => v === '' || /^[A-Z_]+$/.test(v) || Number.isFinite(+v))) ++good; else ++bad; return; }  // CSV so lieu (lo trinh) = dong tot
@@ -325,13 +357,27 @@ function line(s) {
 
 // ---------------- connect
 let linkGen = 0, idAtLink = 0, isBle = false;
+let connectionLost = false, awaitingResumeTime = false;
+function markDisconnected() {
+  if (connectionLost || !linkGen) return;
+  connectionLost = true;
+  telemetry.gap('Mất kết nối' + (telemetry.lastTime === undefined ? '' : ' sau uptime ' + telemetry.lastTime + ' ms'));
+  pending = rawPart = '';
+  recDirty = dirty = true;
+}
 function connected(name) {
   if (name) ++linkGen;
+  else markDisconnected();
   const on = !!name;
   $('bBle').disabled = $('bCom').disabled = $('bHc').disabled = on; $('bOff').disabled = !on;
   win.length = 0; lastRxAt = 0; isBle = /^BLE/.test(name || '');
   idAtLink = window.UTSession && UTSession.fw ? UTSession.fw.seenAt : 0;  // #ID cu (xe truoc) khong tinh
   if (on) {
+    if (connectionLost) {
+      telemetry.gap('Đã kết nối lại');
+      awaitingResumeTime = true;
+    }
+    connectionLost = false;
     note('Đã kết nối ' + name, 'ok');
     const b0 = bytes;
     setTimeout(() => { if (link && bytes === b0) say('Đã kết nối nhưng 3 s không nhận được byte nào từ xe. Kiểm tra: (1) pin xe đủ (pin 2 cell ~8 V; 6 V là yếu) và đèn trên Blue Pill đang nhấp nháy; (2) dây chân TX của module Bluetooth nối PA10, chân RX của module nối PA9, chung GND.'); }, 3000);
@@ -373,7 +419,10 @@ async function autoReopen(port) {
   }
   if (!link && !userClosed) say('Không tự nối lại được sau 30 s. Kiểm tra HC-05 còn điện (đèn nháy), rồi bấm Kết nối HC-05. Nếu lần nào motor chạy cũng ngắt: nguồn bị sụt, xem gợi ý trong Thông báo.');
 }
+const INSECURE_CONNECTION = 'Link HTTP nội bộ chỉ dùng để xem lại log. Trên máy nối xe, tải và giải nén bộ web rồi chạy MO_XEM_XE_WINDOWS.bat hoặc MO_XEM_XE_MAC.command. Mở địa chỉ localhost mà cửa sổ đó in ra bằng Chrome hoặc Edge.';
+
 async function connectHc05() {
+  if (!window.isSecureContext) return say(INSECURE_CONNECTION);
   if (!('serial' in navigator)) return say('Trình duyệt này không kết nối được HC-05. Dùng Chrome hoặc Edge (bản mới) trên máy tính.');
   let port;
   try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP], filters: [{ bluetoothServiceClassId: SPP }] }); }
@@ -385,6 +434,7 @@ async function connectHc05() {
   await openPort(port, false);
 }
 async function connectCom() {
+  if (!window.isSecureContext) return say(INSECURE_CONNECTION);
   if (!('serial' in navigator)) return say('Trình duyệt này không mở được cổng COM. Dùng Chrome hoặc Edge trên máy tính.');
   let port;
   try { port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] }); }
@@ -410,6 +460,7 @@ const UART = [0xffe0, 0xfff0, '6e400001-b5a3-f393-e0a9-e50e24dcca9e', '49535343-
 // 0.4 s after the last command; the page tries to reconnect for ~20 s.
 async function reconnect(dev) {
   if (manualOff) return;
+  markDisconnected();
   link = null; release();
   note('Mất kết nối BLE: xe tự dừng sau 0,4 s. Đang thử nối lại…', 'warn');
   $('sig').textContent = 'Đang nối lại…'; $('sig').className = 'warn';
@@ -422,7 +473,8 @@ async function reconnect(dev) {
   note('Gợi ý nguồn: tụ 470–1000 µF ở chân nguồn TB6612, tụ 100 µF + 0,1 µF sát chân VCC module Bluetooth, cấp module từ nguồn 5 V ổn áp (không lấy thẳng từ pin motor), dây GND to và ngắn, tụ 0,1 µF hàn ngang 2 cực mỗi motor.', 'warn');
 }
 async function connectBle() {
-  if (!navigator.bluetooth) return say('Trình duyệt này không có Bluetooth. Dùng Chrome hoặc Edge trên máy tính và bật Bluetooth.');
+  if (!window.isSecureContext) return say(INSECURE_CONNECTION);
+  if (!navigator.bluetooth) return say('Web Bluetooth không khả dụng trong cửa sổ này. Kiểm tra Bluetooth của máy và quyền Bluetooth của Chrome hoặc Edge, hoặc chọn Cổng COM nếu xe nối qua USB-UART.');
   let dev;
   try { dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: UART }); }
   catch (e) { if (e.name !== 'NotFoundError') say('Không mở được Bluetooth trong trang này: mở file dieu_khien.html trên máy bằng Chrome hoặc Edge.'); return; }
@@ -453,8 +505,11 @@ async function openBle(dev) {
       if (n && w) { rx = n; tx = w; note('Kênh BLE: dịch vụ ' + svc.uuid.slice(4, 8) + ', nhận ' + n.uuid.slice(4, 8) + ', gửi ' + w.uuid.slice(4, 8)); break; }
     }
     if (!rx) { dev.gatt.disconnect(); throw new Error('không có kênh truyền chữ (nếu là HC-05 thường: ghép đôi trong Windows rồi dùng Kết nối cổng COM)'); }
-    const dec = new TextDecoder();
-    if (!rx._listening) { rx._listening = true; rx.addEventListener('characteristicvaluechanged', (e) => feed(dec.decode(e.target.value, { stream: true }))); }
+    rx._xeDecoder = new TextDecoder();
+    if (!rx._listening) {
+      rx._listening = true;
+      rx.addEventListener('characteristicvaluechanged', (e) => feed(e.target._xeDecoder.decode(e.target.value, { stream: true })));
+    }
     await withTimeout(rx.startNotifications(), 5000, 'bật nhận dữ liệu');
     let queue = Promise.resolve();
     const nr = tx.properties.writeWithoutResponse;
@@ -498,7 +553,7 @@ setInterval(() => {
 let linkSentFor = null;
 setInterval(() => {
   const S = window.UTSession;
-  if (!S || (last && performance.now() - lastRcAt < 3000 && last.fromRc)) return;
+  if (!S || telemetry.pose) return;
   const F = k => { const f = S.fields.get(k); return f && f.valid && typeof f.value === 'number' ? f.value : NaN; };
   const pick = (...ks) => { for (const k of ks) { const v = F(k); if (Number.isFinite(v)) return v; } return NaN; };
   // Lo trinh tren BLE: nho xe giam toc do gui ($LINK,BLE) de khong mat dong. CHI gui cho STATIC_ROUTE.
@@ -534,35 +589,29 @@ setInterval(() => {
   last = L;
   dirty = true;
 }, 50);  // 20 lan/s: map theo kip xe
-const START = {x: 300, y: -65, yaw: 90};
+const START = XeTelemetry.start;
 let zeroRef = null, prevState = '', lastSeen = {};
 function setModeUi(m) { mode = m; dirty = true; }
 function release() {}
-$('bClear').onclick = () => { trail = []; if (window.UTSession) UTSession.trail = []; dirty = true; };
-// Duong xe dinh di (#PATH_SEG: x0,y0,h0,len,k=1/R) va vat can xe phat hien (#OBSTACLE), ve tren map
-function drawRun(c, X, Y, sc, d) {
-  const S = window.UTSession;
-  if (!S || (last && last.fromRc)) return;
-  const segs = S.path.filter(Boolean);
-  if (segs.length) {
-    c.strokeStyle = css('--beam'); c.lineWidth = 2 * d; c.setLineDash([8 * d, 5 * d]); c.beginPath();
-    let first = true;
-    for (const g of segs) {
-      const n = Math.max(2, Math.ceil(g.len / 20));
-      for (let i = 0; i <= n; ++i) {
-        const s = g.len * i / n, h = g.h0 + g.k * s;
-        const x = g.k ? g.x0 + (Math.sin(h) - Math.sin(g.h0)) / g.k : g.x0 + s * Math.cos(g.h0);
-        const y = g.k ? g.y0 - (Math.cos(h) - Math.cos(g.h0)) / g.k : g.y0 + s * Math.sin(g.h0);
-        if (first) { c.moveTo(X(x), Y(y)); first = false; } else c.lineTo(X(x), Y(y));
-      }
-    }
-    c.stroke(); c.setLineDash([]);
+$('bClear').onclick = () => { trail = []; telemetry.trail = trail; if (window.UTSession) UTSession.trail = []; dirty = true; };
+function routeFor(view) {
+  if (view.segments.some(Boolean)) {
+    return view.segments.filter(Boolean).flatMap(({x, y, heading, len, radius}) => {
+      const n = Math.ceil(len / 20), h = heading * RAD;
+      return Array.from({length: n + 1}, (_, i) => {
+        const s = len * i / n;
+        return radius ? [x + radius * (Math.sin(h + s / radius) - Math.sin(h)),
+          y + radius * (Math.cos(h) - Math.cos(h + s / radius))] :
+          [x + s * Math.cos(h), y + s * Math.sin(h)];
+      });
+    });
   }
-  for (const o of S.obstacles) {
-    c.fillStyle = 'rgba(255,93,115,.30)'; c.strokeStyle = css('--fault'); c.lineWidth = 2 * d;
-    c.fillRect(X(o.x - 50), Y(o.y + 50), 100 * sc, 100 * sc); c.strokeRect(X(o.x - 50), Y(o.y + 50), 100 * sc, 100 * sc);
-    c.fillStyle = css('--fault'); c.fillText('Vật #' + o.id, X(o.x - 50), Y(o.y + 50) - 4 * d);
+  if ((view.environment === 'ne_vat_can_v2_thang' || view.fieldReported)) {
+    const y = START.y + view.straight.turn;
+    return [[START.x, START.y], [START.x, y], [START.x + view.straight.final, y]];
   }
+  if (view.routeReported || view.environment === 'ne_vat_can_v2' || view.firmware === 'NE_VAT_CAN') return XE_RECORDED_ROUTE;
+  return view.pose?.mode === 'DRIVE' && !view.firmware ? MAP.route : [];
 }
 // Dua vi tri ve START, bam luc nao cung duoc:
 // - dieu_khien_web (#RC) va test_static_route (doc lenh theo dong): gui $ZERO, xe tu dat lai vi tri.
@@ -575,7 +624,7 @@ $('bZero').title = 'Đặt xe đúng START rồi bấm: vị trí xe (và map) v
 $('bZero').onclick = () => {
   if (zeroOk()) {
     link.send('$ZERO\n');
-    trail = []; dirty = true;
+    trail = []; telemetry.trail = trail; dirty = true;
     note('Đã gửi lệnh đưa vị trí về START', 'ok');
     return;
   }
@@ -599,7 +648,7 @@ $('bZero').onclick = () => {
 const cv = $('map');
 const V = { x0: -60, x1: 1860, y0: -270, y1: 1250 };
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-function draw() {
+function draw(L, view, route, path, count = path.length) {
   const d = devicePixelRatio || 1, rc = cv.getBoundingClientRect();
   const W = Math.round(rc.width * d), H = Math.round(rc.height * d);
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
@@ -620,24 +669,54 @@ function draw() {
   for (const [id, x, y] of MAP.fixed) { c.fillStyle = 'rgba(226,236,245,.22)'; c.fillRect(X(x - 50), Y(y + 50), 100 * sc, 100 * sc); c.fillStyle = 'rgba(226,236,245,.7)'; c.fillText(id, X(x) - 5 * d, Y(y) + 4 * d); }
   c.setLineDash([5 * d, 4 * d]); c.strokeStyle = 'rgba(226,236,245,.4)';
   for (const [, x, y] of MAP.possible) c.strokeRect(X(x - 50), Y(y + 50), 100 * sc, 100 * sc);
-  c.strokeStyle = 'rgba(233,216,166,.45)'; c.beginPath(); MAP.route.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); c.setLineDash([]);
-  c.fillStyle = css('--tape'); MAP.route.forEach(([x, y], i) => c.fillText(i === 0 ? 'START' : i === 4 ? 'GOAL' : 'N' + i, X(x) + 8 * d, Y(y) - 8 * d));
-  drawRun(c, X, Y, sc, d);
-  // trail
-  if (trail.length > 1) { c.strokeStyle = css('--chalk'); c.lineWidth = 2.5 * d; c.lineJoin = 'round'; c.beginPath(); trail.forEach(([x, y], i) => i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y))); c.stroke(); }
-  // car + beams
-  const p = last ? Object.assign({}, last, shown || {}) : { x: 300, y: -65, yaw: 90, r: null };
+  function polyline(points, length, stride = 1) {
+    if (!length) return;
+    c.beginPath();
+    c.moveTo(X(points[0][0]), Y(points[0][1]));
+    for (let i = stride; i < length; i += stride) c.lineTo(X(points[i][0]), Y(points[i][1]));
+    c.lineTo(X(points[length - 1][0]), Y(points[length - 1][1]));
+    c.stroke();
+  }
+  c.strokeStyle = 'rgba(233,216,166,.7)';
+  polyline(route, route.length);
+  c.setLineDash([]);
+  c.fillStyle = css('--tape');
+  const [sx, sy] = route[0] || [START.x, START.y];
+  c.fillText('START', X(sx) + 8 * d, Y(sy) - 8 * d);
+  if (route.length > 1) {
+    const [gx, gy] = route[route.length - 1];
+    c.fillText('GOAL', X(gx) + 8 * d, Y(gy) - 8 * d);
+  }
+  for (const {x, y} of view.obstacles) {
+    c.fillStyle = 'rgba(255,93,115,.30)';
+    c.fillRect(X(x - 50), Y(y + 50), 100 * sc, 100 * sc);
+  }
+  c.strokeStyle = css('--chalk'); c.lineWidth = 2.5 * d; c.lineJoin = 'round';
+  polyline(path, count, Math.max(1, Math.ceil(count / 6000)));
+  if (view.plan) {
+    const [x, y] = view.plan, px = X(x), py = Y(y), r = 7 * d;
+    c.strokeStyle = '#e3b7ff'; c.beginPath(); c.moveTo(px, py - r);
+    c.lineTo(px + r, py); c.lineTo(px, py + r); c.lineTo(px - r, py); c.closePath(); c.stroke();
+  }
+  $('planLegend').hidden = !view.plan;
+  const p = L && { ...L, ...(replaying ? {} : shown) };
+  if (!p) return;
+  if (!Number.isFinite(p.yaw)) {
+    c.fillStyle = css('--chalk'); c.beginPath(); c.arc(X(p.x), Y(p.y), 5 * d, 0, 2 * Math.PI); c.fill();
+    return;
+  }
   const h = p.yaw * RAD, co = Math.cos(h), si = Math.sin(h);
   const P = (f, l) => [X(p.x + f * co - l * si), Y(p.y + f * si + l * co)];
   if (p.r) MOUNTS.forEach(([f, l, yw], i) => {
-    const r = p.r[i], seen = r > 0, len = seen ? r : 250, a = h + yw * RAD;
+    const r = p.r[i];
+    if (!(r > 0)) return;
+    const len = r, a = h + yw * RAD;
     const [sx, sy] = P(f, l), ex = X(p.x + f * co - l * si + len * Math.cos(a)), ey = Y(p.y + f * si + l * co + len * Math.sin(a));
-    c.strokeStyle = r === -2 ? 'rgba(255,93,115,.6)' : seen ? (r < 150 ? css('--fault') : css('--beam')) : 'rgba(199,166,255,.25)';
-    c.lineWidth = (seen ? 2 : 1) * d; c.setLineDash(seen ? [] : [4 * d, 4 * d]);
+    c.strokeStyle = r < 150 ? css('--fault') : css('--beam');
+    c.lineWidth = 2 * d;
     c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke(); c.setLineDash([]);
-    if (seen) { c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(ex, ey, 3.5 * d, 0, 7); c.fill(); }
+    c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(ex, ey, 3.5 * d, 0, 7); c.fill();
   });
-  c.globalAlpha = last ? 1 : 0.45;
   c.fillStyle = 'rgba(226,236,245,.18)'; c.strokeStyle = css('--chalk'); c.lineWidth = 2 * d;
   c.beginPath(); [[65, 50], [65, -50], [-65, -50], [-65, 50]].forEach(([f, l], i) => { const [px, py] = P(f, l); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.closePath(); c.fill(); c.stroke();
   const wheel = (l, col) => { c.strokeStyle = col; c.lineWidth = 5 * d; c.beginPath(); const [ax, ay] = P(-22, l), [bx, by] = P(22, l); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke(); };
@@ -646,32 +725,65 @@ function draw() {
   c.globalAlpha = 1;
 }
 function fmt(v, dec = 0) { return Number.isFinite(v) ? v.toLocaleString('vi-VN', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '–'; }
+function projectRoute(x, y, route) {
+  let total = 0, along = 0, cross = Infinity;
+  for (let i = 1; i < route.length; i++) {
+    const [ax, ay] = route[i - 1], [bx, by] = route[i];
+    const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const fraction = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (length * length)));
+    const distance = Math.hypot(x - ax - fraction * dx, y - ay - fraction * dy);
+    if (distance < cross) { along = total + fraction * length; cross = distance; }
+    total += length;
+  }
+  return ` · Dọc tuyến bản đồ ${fmt(along)}/${fmt(total)} mm · Lệch tuyến ${fmt(cross)} mm`;
+}
 function render() {
-  draw();
-  const L = last;
+  const sample = replaying && replay ? XeReplay.at(replay.samples, replayAt) : null;
+  const L = replaying ? sample?.pose : last;
+  const view = replaying ? sample?.context || emptyView : telemetry;
+  const route = routeFor(view);
+  draw(L, view, route, replaying ? replay?.points || [] : trail, replaying ? sample?.count || 0 : trail.length);
   for (let i = 0; i < 4; ++i) {
     const r = L ? L.r[i] : NaN;
-    $('r' + i).textContent = r === -2 ? 'hỏng' : r > 0 ? fmt(r) : '–';
-    $('r' + i).className = 'val' + (r === -2 ? ' bad' : r > 0 && r < 150 ? ' bad' : '');
+    const tofStatus = L && view.tofStates['J' + (8 + i)] ||
+      (r === -2 ? 'Kênh lỗi' : r === -1 ? 'Chưa có số đo hợp lệ' : '');
+    $('r' + i).textContent = tofStatus || (r > 0 ? fmt(r) : '–');
+    $('r' + i).className = 'val' + (tofStatus ? ' text' : '') +
+      (tofStatus === 'Kênh lỗi' || r > 0 && r < 150 ? ' bad' : '');
     $('m' + i).classList.toggle('near', r > 0 && r < 150);
     $('m' + i).firstElementChild.style.width = (r > 0 ? Math.max(4, 100 - Math.min(r, 1200) / 12) : 0) + '%';
   }
   for (const [s, cps, encv, pwm, tgt] of [['L', 'cpsL', 'encL', 'pwmL', 'tgtL'], ['R', 'cpsR', 'encR', 'pwmR', 'tgtR']]) {
-    $('c' + s).innerHTML = L ? `${fmt(L[cps])}<span class="unit">CPS${L[tgt] ? ' / muốn ' + fmt(L[tgt]) : ''}</span>` : '–';
+    $('c' + s).innerHTML = L ? `${fmt(L[cps])}<span class="unit"> xung/s${Number.isFinite(L[tgt]) ? ' · Mục tiêu ' + fmt(L[tgt]) : ''}</span>` : '–';
     $('v' + s).textContent = L ? fmt(L[cps] / (s === 'L' ? CPM_L : CPM_R)) + ' mm/s' : '–';
     $('e' + s).textContent = L ? fmt(L[encv]) : '–';
     $('p' + s).textContent = L ? fmt(L[pwm]) + ' / 255' : '–';
     $('b' + s).style.width = L ? Math.min(100, Math.abs(L[pwm]) / 2.55) + '%' : '0';
   }
   $('gyro').innerHTML = L ? `${fmt(L.gyro, 1)}<span class="unit">°/s</span>` : '–';
+  $('mpu').textContent = L ? [view.rateSource || 'Nguồn chưa xác định', view.mpu].filter(Boolean).join(' · ') : '';
   $('yaw').innerHTML = L ? `${fmt(L.yaw, 1)}<span class="unit">°</span>` : '–';
   $('pose').textContent = L ? `x ${fmt(L.x)}  y ${fmt(L.y)} mm, hướng ${fmt(L.yaw, 1)}°` : 'x – y – mm, hướng –';
-  const fl = L ? L.flag : '';
-  $('flags').innerHTML = !L ? '' : fl === 'CALIB' ? '<span class="warn">Đang hiệu chuẩn gyro: để xe đứng yên 2 s</span>'
-    : fl === 'BLOCK' ? '<span class="bad">Vật phía trước gần hơn 90 mm: không cho tiến, chỉ lùi hoặc quay</span>'
-    : fl === 'STALL' ? '<span class="bad">Bánh không quay dù có PWM: đã dừng. Thả phím để chạy lại.</span>'
-    : !L.fromRc && L.mode ? `<span class="${/FAULT/.test(L.mode) ? 'bad' : 'ok'}">${({RUN_ROUTE: 'Đang chạy lộ trình', WAIT_START: 'Đang chờ START', FINISH: 'Đã về đích', FAULT: 'Lỗi, xe đã dừng'})[L.mode] || L.mode}</span>`
-    : '<span class="ok">Sẵn sàng</span>';
+  const state = view.state || L?.mode;
+  const labels = {READY: 'READY · Sẵn sàng', RUN_START: 'Bắt đầu chạy', STRAIGHT: 'Đang bám tuyến',
+    DECIDE: 'DECIDE · Đang chọn hướng né', AVOID_OUT: 'Đang né', AVOID_LEFT: 'Đang né trái',
+    AVOID_RIGHT: 'Đang né phải', AVOID_BACK: 'Đang nhập lại tuyến', REJOIN: 'Đang nhập lại tuyến',
+    TURN_RIGHT: 'Đang rẽ phải', FINAL: 'Đang bám tuyến cuối', REVERSE: 'Đang lùi',
+    DONE: 'DONE · Đã về đích', STOP: 'STOP · Đã dừng', CALIB: 'Đang hiệu chuẩn gyro',
+    RUN_ROUTE: 'Đang bám tuyến', WAIT_START: 'Đang chờ START', FINISH: 'DONE · Đã về đích',
+    FAULT: 'STOP · Lỗi', BLOCK: 'Vật phía trước quá gần', STALL: 'Bánh bị kẹt'};
+  const status = L?.flag === 'BLOCK' || L?.flag === 'STALL' ? L.flag : state;
+  $('flags').textContent = (labels[status] || status || 'Chưa có dữ liệu') +
+    (/^(DONE|STOP|DECIDE)$/.test(status) && view.reason ? ' · ' + view.reason : '') +
+    (status === 'AVOID_OUT' && view.side ? ' ' + view.side : '');
+  $('operation').textContent = state ? 'Chế độ ' + (view.operation || 'chưa xác định') +
+    (view.proposal ? ' · Đề xuất né ' + view.proposal : '') : '';
+  const goal = route[route.length - 1];
+  const progress = L && route.length > 1 ? projectRoute(L.x, L.y, route) : '';
+  const origin = route[0] || [START.x, START.y];
+  $('routePose').textContent = `START (${origin.join(', ')}) mm` + (goal ? ` · GOAL (${goal.join(', ')}) mm` : ' · Chưa có tuyến tham chiếu') + progress;
+
 }
 addEventListener('resize', () => { dirty = true; });
 // Xe tren map truot muot toi vi tri moi nhat (xe gui 5 dong/s qua BLE): moi khung hinh di 1 phan
@@ -684,14 +796,122 @@ function stepShown(now) {
     shown = {x: last.x, y: last.y, yaw: last.yaw}; snapShown = false; return true;
   }
   const k = 1 - Math.exp(-dt / 0.09);
-  let dyaw = ((last.yaw - shown.yaw) % 360 + 540) % 360 - 180;  // quay theo duong ngan nhat
+  const dyaw = ((last.yaw - shown.yaw) % 360 + 540) % 360 - 180;  // quay theo duong ngan nhat
   const moving = Math.hypot(last.x - shown.x, last.y - shown.y) > 0.3 || Math.abs(dyaw) > 0.2;
-  if (moving) { shown.x += (last.x - shown.x) * k; shown.y += (last.y - shown.y) * k; shown.yaw += dyaw * k; }
+  if (moving) {
+    shown.x += (last.x - shown.x) * k;
+    shown.y += (last.y - shown.y) * k;
+    shown.yaw = Number.isFinite(dyaw) ? shown.yaw + dyaw * k : last.yaw;
+  }
   else shown = {x: last.x, y: last.y, yaw: last.yaw};
   return moving;
 }
+const emptyView = new XeTelemetry.Session();
+let replaying = false, replay = null, replayRuns = [], replaySource = '';
+let replayAt = 0, playSince = null, playFrom = 0, fileRequest = 0;
+function latestSaved() {
+  for (let i = telemetry.runs.length - 1; i >= 0; i--) {
+    if (telemetry.runs[i].closed) return telemetry.runs[i];
+  }
+  return null;
+}
+function option(select, value, label) {
+  const item = document.createElement('option');
+  item.value = value;
+  item.textContent = label;
+  select.appendChild(item);
+}
+function pause() {
+  playSince = null;
+  $('bPlay').textContent = 'Phát';
+}
+function seek(ms) {
+  replayAt = Math.max(0, Math.min(replay?.duration || 0, ms));
+  $('replayTime').value = replayAt;
+  $('replayClock').textContent = `${fmt(replayAt / 1000, 1)} / ${fmt((replay?.duration || 0) / 1000, 1)} s`;
+  dirty = true;
+}
+function selectReplay(index) {
+  pause();
+  replay = replayRuns[index] ? XeReplay.build(replayRuns[index]) : null;
+  const playable = Boolean(replay?.samples.length);
+  $('replayTime').max = replay?.duration || 0;
+  $('replayTime').disabled = $('bPlay').disabled = !playable || !replay.duration;
+  const events = $('replayEvents');
+  events.textContent = '';
+  option(events, '', 'Chọn sự kiện');
+  replay?.events.forEach(({time, label}, i) => option(events, i, `${fmt(time / 1000, 1)} s · ${label}`));
+  events.value = '';
+  events.disabled = !playable || !replay.events.length;
+  $('replayStatus').textContent = replaySource + (playable ?
+    (replay.incomplete ? ' · Lượt ghi chưa đầy đủ' : '') : ' · Không tìm thấy mẫu tọa độ');
+  seek(0);
+}
+function loadReplay(runs, index, source) {
+  replayRuns = runs;
+  replaySource = source;
+  const select = $('replayRun');
+  select.textContent = '';
+  runs.forEach((run, i) => option(select, i, `Lượt ${i + 1}${run.incomplete ? ' · Thiếu dữ liệu' : ''}`));
+  select.value = index;
+  select.disabled = runs.length < 2;
+  selectReplay(index);
+}
+function switchView(showReplay) {
+  replaying = showReplay;
+  $('replayControls').hidden = !showReplay;
+  $('tabLive').setAttribute('aria-pressed', String(!showReplay));
+  $('tabReplay').setAttribute('aria-pressed', String(showReplay));
+  for (const el of document.querySelectorAll('[data-live]')) el.hidden = showReplay;
+  if (!showReplay) pause();
+  $('bSaved').disabled = !latestSaved();
+  dirty = true;
+}
+$('tabLive').onclick = () => switchView(false);
+$('tabReplay').onclick = () => switchView(true);
+$('bSaved').onclick = () => {
+  const saved = latestSaved();
+  if (!saved) return;
+  ++fileRequest;
+  const runs = telemetry.runs.filter(run => run.closed);
+  loadReplay(runs, runs.indexOf(saved), 'Lượt vừa lưu');
+};
+$('bOpenLog').onclick = () => $('logFile').click();
+$('logFile').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const request = ++fileRequest;
+  $('replayStatus').textContent = 'Đang đọc ' + file.name;
+  try {
+    const text = await file.text();
+    if (request === fileRequest) loadReplay(XeReplay.read(text), 0, file.name);
+  } catch (err) {
+    if (request === fileRequest) $('replayStatus').textContent = 'Không đọc được ' + file.name;
+  }
+};
+$('replayRun').onchange = e => selectReplay(Number(e.target.value));
+$('replayTime').oninput = e => { pause(); $('replayEvents').value = ''; seek(Number(e.target.value)); };
+$('replayEvents').onchange = e => {
+  if (e.target.value === '') return;
+  pause();
+  seek(replay.events[Number(e.target.value)].time);
+};
+$('bPlay').onclick = () => {
+  if (!replay?.duration) return;
+  if (playSince !== null) { pause(); return; }
+  if (replayAt >= replay.duration) seek(0);
+  playFrom = replayAt;
+  playSince = performance.now();
+  $('bPlay').textContent = 'Tạm dừng';
+};
 (function loop(now) {
-  if (stepShown(now || performance.now())) dirty = true;
+  const clock = now ?? performance.now();
+  if (replaying && playSince !== null) {
+    seek(playFrom + clock - playSince);
+    if (replayAt >= replay.duration) pause();
+  }
+  if (!replaying && stepShown(clock)) dirty = true;
   if (dirty) { dirty = false; render(); }
   if (rawDirty) {
     rawDirty = false;
@@ -726,7 +946,7 @@ $('bDemo').onclick = () => {
       const v = 120 + 10 * Math.sin(t / 900);   // mm/s
       x += v * 0.2 * Math.cos(hd * RAD); y += v * 0.2 * Math.sin(hd * RAD); done += v * 0.2;
       cpsL = v * CPM_L * 1.02; cpsR = v * CPM_R * 0.98;
-      if (done >= len) { leg = (leg + 1) % legs.length; done = 0; if (leg === 0) { x = 300; y = -65; hd = 111.6; trail = []; } }
+      if (done >= len) { leg = (leg + 1) % legs.length; done = 0; if (leg === 0) { x = 300; y = -65; hd = 111.6; trail = []; telemetry.trail = trail; } }
     }
     eL += Math.round(cpsL * 0.2); eR += Math.round(cpsR * 0.2);
     const r = [0, 1, 2, 3].map((i) => { const v = Math.round(420 + 330 * Math.sin(t / 1500 + i * 1.3)); return v > 1150 ? -1 : v; });
@@ -738,7 +958,6 @@ window.__setLink = (l) => { link = l; connected('TEST'); };
 }
 </script>
 <script>window.UT_ADDON_NO_RAW = true;</script>
-<script src="ut_protocol.js?v=11290520"></script>
 <script src="ut_addon.js?v=11290520"></script>
 </body>
 </html>
