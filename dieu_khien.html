@@ -26,7 +26,7 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
 .group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 #sig { color: var(--dim); }
 #msg { margin: 10px 16px 0; padding: 10px 14px; border: 1px solid var(--warn); border-radius: 8px; background: rgba(255, 176, 32, .12); }
-#msg[hidden] { display: none; }
+[hidden] { display: none !important; }
 
 /* the two modes: one switch, big */
 .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 14px 16px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -91,7 +91,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 </head>
 <body>
 <header>
-  <h1>Lái tay · dieu_khien_web</h1>
+  <h1>Xem xe · chỉ xem, không điều khiển</h1>
   <a style="color:var(--chalk)" href="xe_live.html">Theo dõi firmware lộ trình</a>
   <div class="group">
     <button id="bBle" title="Chọn module của xe chạy BLE UART">Kết nối BLE</button>
@@ -105,7 +105,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 </header>
 <div id="msg" hidden></div>
 
-<div class="modes" role="group" aria-label="Chế độ">
+<div class="modes" role="group" aria-label="Chế độ" hidden>
   <button id="mDrive" aria-pressed="true">Lái bằng web (W A S D)</button>
   <button id="mHand" aria-pressed="false">Đẩy tay xem cảm biến</button>
 </div>
@@ -114,14 +114,14 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   <section>
     <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
     <div class="under">
-      <button id="bZero">Đưa vị trí về START</button>
+      <button id="bZero" hidden>Đưa vị trí về START</button>
       <button id="bClear">Xóa vệt</button>
       <span class="num" id="pose">x – y – mm, hướng –</span>
     </div>
   </section>
 
   <section class="side">
-    <div class="panel" id="drivePanel">
+    <div class="panel" id="drivePanel" hidden>
       <h2>Điều khiển</h2>
       <div class="pad">
         <button class="w" data-k="w" aria-label="Tiến (W)">W</button>
@@ -139,10 +139,10 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
       <div id="flags"></div>
     </div>
 
-    <div class="panel" id="tunePanel">
+    <div class="panel" id="tunePanel" hidden>
       <h2>Tinh chỉnh motor (sửa trực tiếp trên xe)</h2>
       <div class="tune num" id="tuneGrid"></div>
-      <label class="tauto"><input type="checkbox" id="tAuto" checked> Tự gửi lại khi xe khởi động lại (xe chỉ nhớ tới lúc tắt nguồn)</label>
+      <label class="tauto"><input type="checkbox" id="tAuto"> Tự gửi lại khi xe khởi động lại (xe chỉ nhớ tới lúc tắt nguồn)</label>
       <div class="under">
         <button id="tSend" disabled>Gửi xuống xe</button>
         <button id="tGet" disabled>Đọc từ xe</button>
@@ -160,12 +160,12 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
         <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">Phải thẳng</div></div>
         <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">Phải chéo</div></div>
       </div>
-      <label class="tauto" id="calPanel">Khoảng cách thật từ vật tới đầu xe (mm) <input type="number" id="calD" min="1" max="1200" step="5" inputmode="decimal" placeholder="vd 250"></label>
-      <table class="tof num">
+      <label class="tauto" id="calPanel" hidden>Khoảng cách thật từ vật tới đầu xe (mm) <input type="number" id="calD" min="1" max="1200" step="5" inputmode="decimal" placeholder="vd 250"></label>
+      <table class="tof num" hidden>
         <thead><tr><th>Cảm biến</th><th>Mẫu</th><th>Đo được</th><th>Thật</th><th>OFFSET</th><th>SCALE</th></tr></thead>
         <tbody id="calBody"></tbody>
       </table>
-      <pre id="calLog" class="num"></pre>
+      <pre id="calLog" class="num" hidden></pre>
     </div>
 
     <div class="panel two">
@@ -239,14 +239,33 @@ let pending = '';
 const rawLines = [];
 const LOG_MAX = 50000, RAW_SHOW = 300;   // giu 50 000 dong (~vai gio chay); hien 300 dong cuoi cho nhe
 let rawPart = '', rawDirty = false;
-function logText() { return rawLines.join('\n') + (rawPart ? '\n' + rawPart : ''); }
+// Nut RS tren xe: xoa het log cu, ghi lai tu dau. Nut SW1: dung luu log (so lieu tren map van cap nhat).
+let logFrozen = false, resetAt = 0, lastUp = -1;
+function isResetLine(l) {
+  if (l.startsWith('#HELLO') || l.startsWith('#CALIBRATING_GYRO') || l.startsWith('#RC_HELLO')) return true;
+  if (l.startsWith('#ID,')) { const up = +l.split(',')[5]; if (Number.isFinite(up)) { const was = lastUp; lastUp = up; return was >= 0 && up + 1000 < was; } }
+  return false;
+}
+const isSw1Line = (l) => /#ROUTE_STARTED|#PATH_SEG,0,|#START_POSE/.test(l);
+function logReset() {
+  rawLines.length = 0; rawPart = ''; logFrozen = false;
+  $('log').replaceChildren();
+  note('Xe vừa khởi động lại (RS): đã xóa log cũ, ghi lại từ đầu', 'warn');
+}
+function logText() { return rawLines.join('\n') + (rawPart && !logFrozen ? '\n' + rawPart : ''); }
 function rawFeed(text) {
   rawPart += text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/g, '·');
   const parts = rawPart.split('\n');
   rawPart = parts.pop();
   if (rawPart.length > 300) { parts.push(rawPart); rawPart = ''; }   // no newline at all: garbage or wrong baud
   // Giu toan bo log tu luc mo trang (toi da LOG_MAX dong, bo dong cu nhat) de Copy / Tai ve; khung chi hien RAW_SHOW dong cuoi
-  for (const p of parts) rawLines.push(p.replace(/\r$/, ''));
+  for (const p0 of parts) {
+    const p = p0.replace(/\r$/, '');
+    if (isResetLine(p)) { const now = performance.now(); if (now - resetAt > 5000) logReset(); resetAt = now; }   // #HELLO + #CALIBRATING_GYRO + #ID cua cung 1 lan RS: chi xoa 1 lan
+    if (logFrozen) continue;
+    rawLines.push(p);
+    if (isSw1Line(p)) { logFrozen = true; note('Bấm SW1: đã dừng lưu log (bấm RS để xóa và ghi lại từ đầu)', 'warn'); }
+  }
   if (rawLines.length > LOG_MAX) rawLines.splice(0, rawLines.length - LOG_MAX);
   rawDirty = true;
 }
@@ -425,7 +444,9 @@ async function openBle(dev) {
     connected('BLE ' + (dev.name || ''));
   }
 }
-function send(cmd) { if (link) link.send(cmd + '\n'); }
+// CHI XEM: trang khong gui lenh dieu khien / tinh chinh nao xuong xe (chi $PING de do tin hieu)
+const VIEW_ONLY = true;
+function send(cmd) { if (link && (!VIEW_ONLY || cmd === '$PING')) link.send(cmd + '\n'); }
 function ping() {
   if (!link) return;
   pingAt = performance.now(); send('$PING');
@@ -593,10 +614,10 @@ addEventListener('resize', () => { dirty = true; });
   if (rawDirty) {
     rawDirty = false;
     const el = $('raw'), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
-    el.textContent = rawLines.slice(-RAW_SHOW).join('\n') + (rawPart ? '\n' + rawPart : '');
+    el.textContent = rawLines.slice(-RAW_SHOW).join('\n') + (rawPart && !logFrozen ? '\n' + rawPart : '');
     if (atEnd) el.scrollTop = el.scrollHeight;
     $('rawStat').textContent = `Đã nhận ${bytes.toLocaleString('vi-VN')} byte, ${good.toLocaleString('vi-VN')} dòng đọc được, ${bad.toLocaleString('vi-VN')} dòng hỏng`;
-    $('logInfo').textContent = `Log đang giữ ${rawLines.length.toLocaleString('vi-VN')} dòng` + (rawLines.length > RAW_SHOW ? ` (khung hiện ${RAW_SHOW} dòng cuối)` : '');
+    $('logInfo').textContent = (logFrozen ? 'ĐÃ DỪNG LƯU (bấm SW1). ' : '') + `Log đang giữ ${rawLines.length.toLocaleString('vi-VN')} dòng` + (rawLines.length > RAW_SHOW ? ` (khung hiện ${RAW_SHOW} dòng cuối)` : '');
   }
   requestAnimationFrame(loop);
 })();
@@ -683,7 +704,10 @@ const TUNE_GROUPS = [
     ['STALL_MS', 'Kẹt bánh: sau (ms)', 50, 800, '... quá thời gian này thì xe dừng (STALL).'],
     ['DEADMAN_MS', 'Mất lệnh lái thì dừng sau (ms)', 50, 400, 'Web gửi lệnh 10 lần/s; tăng nếu BLE chập chờn.']]],
   ['Né vật cản (firmware ne_vat_can)', [
-    ['SPEED_CPS', 'Tốc độ đi thẳng (CPS)', 50, 2000, 'Bánh trái; bánh phải theo tỉ lệ encoder. 2000 ≈ 330 mm/s. Nhanh quá thì né không kịp ở 18 cm.'],
+    ['SPEED_CPS', 'Tốc độ đi thẳng (CPS)', 50, 2600, 'Bánh trái; bánh phải theo tỉ lệ encoder. 2600 ≈ 430 mm/s (bám lộ trình). Né / lùi / quay về vẫn ở tốc độ đã thử (theo tối đa 2000).'],
+    ['CURVE_CPS', 'Tốc độ ở khúc cua gắt (CPS)', 50, 2300, 'Lộ trình: trước khúc cua xe chậm dần về mức này. 2000 = tốc độ bản chạy tốt 30/11.'],
+    ['GOAL_BOOST', 'Tăng tốc gần đích (× tốc độ)', 0.05, 1.3, 'Đoạn cuối, phía trước trống: × mức này (tối đa 3000 CPS). 1 = tắt.'],
+    ['GOAL_BOOST_MM', 'Đoạn tăng tốc gần đích (mm)', 50, 600, 'Tăng tốc trong bấy nhiêu mm cuối lộ trình.'],
     ['AVOID_SPEED', 'Tốc độ khi né / rẽ (× tốc độ đi thẳng)', 0.05, 0.45, '0,45 × 2000 = 900 CPS. Mô phỏng: 0,52 (1050 CPS) đã đâm hộp.'],
     ['HUG_WIDTH_MM', 'Độ rộng vòng ôm cua khi né (mm)', 5, 160, 'Tâm xe tạt ngang cách đường cũ. Nhỏ = vòng hẹp, về nhanh; dưới ~150 dễ sượt hộp. Chế độ bám lộ trình mặc định 220 (vật nằm xéo).'],
     ['AVOID_TURN_DEG', 'Góc lệch tối đa khi né (°)', 1, 45, 'Lớn = tạt ra gắt hơn.'],
