@@ -1,7 +1,7 @@
 'use strict';
 
 const XeTelemetry = (() => {
-  const driving = /^(STRAIGHT|DECIDE|AVOID_(OUT|BACK|LEFT|RIGHT)|REVERSE|TURN_RIGHT|FINAL|REJOIN|RUN_ROUTE)$/;
+  const driving = /^(STRAIGHT|DECIDE|AVOID_(OUT|BACK|LEFT|RIGHT)|REVERSE|TURN_RIGHT|FINAL|REJOIN|RUN_ROUTE|REC)$/;
   const terminal = /^(DONE|STOP)$/;
   const start = {x: 300, y: -65, yaw: 90};
   const startZone = {radiusMm: 75, settleMs: 600, maxPoseGapMs: 750};
@@ -144,7 +144,9 @@ const XeTelemetry = (() => {
         return;
       }
       const event = tag === '#EVT' || tag === '#STATUS';
-      const explicit = (event && state === 'RUN_START') || tag === '#ROUTE_STARTED';
+      const mapStart = event && state === 'REC_START';
+      const mapStop = event && state === 'REC_STOP';
+      const explicit = (event && state === 'RUN_START') || mapStart || tag === '#ROUTE_STARTED';
       const endEvent = event && terminal.test(state);
       const reset = tag === '#HELLO' || tag === '#RC_HELLO' ||
         (time !== undefined && this.lastTime !== undefined && this.lastTime - time > 1000 &&
@@ -188,16 +190,19 @@ const XeTelemetry = (() => {
       if (explicit) {
         this.begin(false);
         frame.started = true;
-        this.state = 'RUN_START';
+        this.state = mapStart ? 'REC' : 'RUN_START';
+        this.active.map = mapStart;
         this.lastPoseTime = time;
       } else if (this.active && Number.isFinite(csvTime) && csvTime + 1000 < this.lastPoseTime) {
         this.begin(true);
       } else if (!this.active && (tag === '#START_POSE' || (tag === '#PATH_SEG' && value === '0') ||
-          ((pose || event) && driving.test(pose?.mode || state)) ||
+          ((pose || event) && driving.test(pose?.mode || state) && (state !== 'REC' || Boolean(pose))) ||
           (pose && terminal.test(pose.mode) && !this.hasEnded && !terminal.test(this.state)) ||
           (pose && Number.isFinite(csvTime) && !this.hasEnded) ||
+          mapStop || (tag === '#MAP_BEGIN' && this.firmware === 'DO_MAP' && !this.hasEnded) ||
           (endEvent && !terminal.test(this.state)))) {
         this.begin(true);
+        this.active.map = pose?.mode === 'REC' || mapStop || tag === '#MAP_BEGIN';
       }
 
       if (pose?.fromRc && this.active && !this.active.ending && this.lastPoseTime !== undefined &&
@@ -238,10 +243,23 @@ const XeTelemetry = (() => {
         if (value === 'FINAL_MM') this.straight = {...this.straight, final: number(state)};
       }
 
+      if (this.active?.map) {
+        if (mapStop || tag === '#MAP_BEGIN' || (state === 'READY' && (pose?.fromRc || event))) {
+          this.active.ending = true;
+          this.state = 'MAP_DUMP';
+        }
+        if (tag === '#MAP_BEGIN') this.active.mapPoints = 0;
+        if (tag === '#MAPPT') this.active.mapPoints = (this.active.mapPoints || 0) + 1;
+        if (tag === '#MAP_END') {
+          if (this.active.mapPoints !== number(value)) this.gap('Thiếu điểm #MAPPT trong bản đồ');
+          this.state = 'MAP_DONE';
+          this.finish();
+        }
+      }
       if (endEvent || /^#ROUTE_(FINISHED|STOPPED|FAULT)$/.test(tag)) {
         if (this.active) this.active.ending = true;
       }
-      if (tag === '#STOP_REASON' || tag === '#WAIT_START' || (pose && state === 'READY' && this.active)) {
+      if (tag === '#STOP_REASON' || tag === '#WAIT_START' || (pose && state === 'READY' && this.active && !this.active.map)) {
         if (this.active && !this.active.ending) this.gap('Thiếu mốc kết thúc trước khi xe về trạng thái chờ');
         this.finish();
       }
@@ -251,7 +269,12 @@ const XeTelemetry = (() => {
         if (this.active && !this.active.firstPose) {
           this.active.firstPose = {x: pose.x, y: pose.y, time: time ?? csvTime};
         }
-        if (pose.mode && (!this.active?.ending || terminal.test(pose.mode))) this.state = pose.mode;
+        if (pose.mode && (!this.active?.ending || terminal.test(pose.mode)) &&
+            !(pose.mode === 'READY' && this.state === 'MAP_DONE')) this.state = pose.mode;
+        if (this.firmware === 'DO_MAP' || pose.mode === 'REC' || this.active?.map) {
+          // DO_MAP stores the recorded point count in the target-CPS slot.
+          pose.cpsL = pose.cpsR = pose.tgtL = pose.tgtR = NaN;
+        }
         if (pose.flag === 'PUSH') this.operation = 'OBSERVE · Đẩy tay';
         if (terminal.test(pose.mode)) this.reason = pose.flag === pose.mode ? this.reason : pose.flag || this.reason;
         if (this.active && terminal.test(pose.mode)) {
@@ -306,7 +329,7 @@ const XeTelemetry = (() => {
         this.state = state;
         this.reason = detail;
       }
-      if (state === 'RUN_START' || state === 'READY' || state === 'WARN') {
+      if (state === 'RUN_START' || state === 'REC_START' || state === 'READY' || state === 'WARN') {
         if (/\bNO_GYRO\b|\bMPU_INIT\b/.test(detail)) this.mpu = 'MPU chưa sẵn sàng tại sự kiện';
         else if (/\bGYRO\b/.test(detail)) this.mpu = 'MPU sẵn sàng tại sự kiện';
       }

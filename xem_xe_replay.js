@@ -20,7 +20,7 @@ const XeReplay = (() => {
 
   const viewKeys = ['state', 'reason', 'side', 'operation', 'proposal', 'mpu', 'rateSource', 'plan',
     'firmware', 'environment', 'routeReported', 'fieldReported', 'straight'];
-  const eventTag = /^(AVOID_.*|REJOIN.*|DECIDE|STAY|OBS|DONE|STOP|STOP_BEFORE|GOAL|TOO_CLOSE)$/;
+  const eventTag = /^(AVOID_.*|REJOIN.*|DECIDE|STAY|OBS|DONE|STOP|STOP_BEFORE|GOAL|TOO_CLOSE|REC_START|REC_STOP)$/;
 
   function build(run) {
     const session = new XeTelemetry.Session();
@@ -31,7 +31,7 @@ const XeReplay = (() => {
       session.add(raw, frame);
       const {tag, pose, state, detail, value} = frame;
       const tick = frame.csvTime ?? frame.time;
-      if ((pose || tag === '#EVT' && state === 'RUN_START') && Number.isFinite(tick)) firstTime ??= tick;
+      if ((pose || tag === '#EVT' && /^(RUN_START|REC_START)$/.test(state)) && Number.isFinite(tick)) firstTime ??= tick;
       const timed = Number.isFinite(tick) && firstTime !== undefined;
       if (timed) lastTime = Math.max(lastTime, tick - firstTime);
       const resetMarker = tag === '#WEB_LOG' && value.startsWith('Xe khởi động lại');

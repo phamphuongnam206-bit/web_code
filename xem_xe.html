@@ -205,8 +205,8 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 
 <script src="ut_protocol.js?v=11290520"></script>
 <script src="xem_xe_routes.js"></script>
-<script src="xem_xe_parser.js?v=start-log-2"></script>
-<script src="xem_xe_replay.js"></script>
+<script src="xem_xe_parser.js?v=do-map-1"></script>
+<script src="xem_xe_replay.js?v=do-map-1"></script>
 <script>
 {
 'use strict';
@@ -794,6 +794,7 @@ function render() {
     DECIDE: 'DECIDE · Đang chọn hướng né', AVOID_OUT: 'Đang né', AVOID_LEFT: 'Đang né trái',
     AVOID_RIGHT: 'Đang né phải', AVOID_BACK: 'Đang nhập lại tuyến', REJOIN: 'Đang nhập lại tuyến',
     TURN_RIGHT: 'Đang rẽ phải', FINAL: 'Đang bám tuyến cuối', REVERSE: 'Đang lùi',
+    REC: 'REC · Đang ghi map, đẩy xe bằng tay', MAP_DUMP: 'Đang nhận các điểm bản đồ', MAP_DONE: 'Đã ghi xong map',
     DONE: 'DONE · Đã về đích', STOP: 'STOP · Đã dừng', CALIB: 'Đang hiệu chuẩn gyro',
     RUN_ROUTE: 'Đang bám tuyến', WAIT_START: 'Đang chờ START', FINISH: 'DONE · Đã về đích',
     FAULT: 'STOP · Lỗi', BLOCK: 'Vật phía trước quá gần', STALL: 'Bánh bị kẹt'};
@@ -943,7 +944,7 @@ function renderMapCopies() {
       const rows = [
         '#WEB_MAP,' + metadata,
         rcColumns,
-        '#WEB_MAP_NOTES,#RC x_mm/y_mm are actual trajectory; ToF -1 means invalid sample; rotation source may be encoder unless YAW_SOURCE identifies it; #EVT records vehicle events',
+        '#WEB_MAP_NOTES,#RC x_mm/y_mm are actual trajectory; ToF -1 means invalid sample; DO_MAP uses target_left_cps to carry map point count and does not send wheel CPS; rotation source may be encoder unless YAW_SOURCE identifies it; #EVT records vehicle events',
         ...run.rows
       ];
       copyLog(rows, EMPTY_RUN, (message, status) => {
