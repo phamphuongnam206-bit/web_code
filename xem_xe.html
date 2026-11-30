@@ -205,7 +205,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 
 <script src="ut_protocol.js?v=11290520"></script>
 <script src="xem_xe_routes.js"></script>
-<script src="xem_xe_parser.js?v=start-log-1"></script>
+<script src="xem_xe_parser.js?v=start-log-2"></script>
 <script src="xem_xe_replay.js"></script>
 <script>
 {
@@ -251,53 +251,55 @@ function feed(text) {
   bytes += text.length;
   for (let i = 0; i < text.length; ++i) { const c = text.charCodeAt(i); if ((c < 32 && c !== 10 && c !== 13) || c === 0xfffd) ++garbage; }
   pending += text;
-  let i;
-  let offset = 0;
-  while ((i = pending.indexOf('\n', offset)) >= 0) {
-    const s = pending.slice(offset, i).replace(/\r$/, '');
-    offset = i + 1;
-    if (!s) continue;
-    const frame = telemetry.parse(s);
-    if (awaitingResumeTime && frame.time !== undefined) {
-      telemetry.gap('Mẫu có uptime đầu tiên sau khi nối lại: ' + frame.time + ' ms');
-      awaitingResumeTime = false;
+  const lines = pending.split(/\r\n|[\r\n]/);
+  pending = lines.pop();
+  for (const lineText of lines) {
+    // Recover self-identifying frames when a line separator was lost in transport.
+    for (const row of lineText.split(/(?=#(?:RC|EVT|STATUS),\d+,)/)) {
+      if (row) receiveLine(row);
     }
-    const count = telemetry.runs.length;
-    const previousRun = telemetry.active;
-    telemetry.add(s, frame);
-    if (previousRun?.closed) {
-      previousRun.referenceRoute = routeFor(telemetry);
-      if (replaying) renderMapCopies();
-    }
-    if (telemetry.runs.length !== count) {
-      telemetry.runs.at(-1).recordedAt = new Date();
-      $('runSelect').value = '';
-      const option = document.createElement('option');
-      option.value = count;
-      option.textContent = 'Lượt ' + (count + 1);
-      $('runSelect').appendChild(option);
-    }
-    if (frame.started) { shown = null; zeroRef = null; }
-    if (frame.reset) {
-      last = shown = null;
-      zeroRef = null;
-      if (window.UTSession) {
-        UTSession.trail = [];
-        UTSession.fields.clear();
-      }
-    }
-    if (window.UTFeed) window.UTFeed(s + '\n');
-    if (frame.reset || telemetry.pose || frame.pose) trail = telemetry.trail;
-    line(s, frame);
-    recDirty = true;
-    if (!replaying) dirty = true;
   }
-  pending = pending.slice(offset);
   if (pending.length > 2000) {
-    telemetry.gap('Mất một dòng do thiếu ký tự xuống dòng');
+    telemetry.gap('Mất dấu xuống dòng hoặc dòng bị hỏng');
+    receiveLine(pending);
     pending = '';
-    recDirty = true;
   }
+}
+function receiveLine(s) {
+  const frame = telemetry.parse(s);
+  if (awaitingResumeTime && frame.time !== undefined) {
+    telemetry.gap('Mẫu có uptime đầu tiên sau khi nối lại: ' + frame.time + ' ms');
+    awaitingResumeTime = false;
+  }
+  const count = telemetry.runs.length;
+  const previousRun = telemetry.active;
+  telemetry.add(s, frame);
+  if (previousRun?.closed) {
+    previousRun.referenceRoute = routeFor(telemetry);
+    if (replaying) renderMapCopies();
+  }
+  if (telemetry.runs.length !== count) {
+    telemetry.runs.at(-1).recordedAt = new Date();
+    $('runSelect').value = '';
+    const option = document.createElement('option');
+    option.value = count;
+    option.textContent = 'Lượt ' + (count + 1);
+    $('runSelect').appendChild(option);
+  }
+  if (frame.started) { shown = null; zeroRef = null; }
+  if (frame.reset) {
+    last = shown = null;
+    zeroRef = null;
+    if (window.UTSession) {
+      UTSession.trail = [];
+      UTSession.fields.clear();
+    }
+  }
+  if (window.UTFeed) window.UTFeed(s + '\n');
+  if (frame.reset || telemetry.pose || frame.pose) trail = telemetry.trail;
+  line(s, frame);
+  recDirty = true;
+  if (!replaying) dirty = true;
 }
 const telemetry = new XeTelemetry.Session();
 let recDirty = true;
@@ -340,8 +342,12 @@ setInterval(() => {
   if (!recDirty) return; recDirty = false;
   $('bSaved').disabled = !latestSaved();
   const run = selectedRun();
+  const first = run?.firstPose;
   $('recStat').textContent = 'Liên tục từ lúc kết nối · ' + telemetry.all.length + ' dòng · ' +
-    (run ? (run === telemetry.active ? 'Đang ghi · ' : '') + run.rows.length + ' dòng trong lượt' + (run.incomplete ? ' · Có đoạn bị thiếu' : '') : 'Chưa có lần chạy');
+    (run ? (run === telemetry.active ? 'Đang ghi · ' : '') + run.rows.length + ' dòng trong lượt' +
+      (run.incomplete ? ' · Có đoạn bị thiếu' : '') +
+      (first ? ` · Pose đầu nhận được: X ${first.x}, Y ${first.y} mm tại ${first.time} ms` : ' · Chưa nhận pose') :
+      'Chưa có lần chạy');
 }, 500);
 
 function line(s, frame) {

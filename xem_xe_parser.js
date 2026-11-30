@@ -248,6 +248,9 @@ const XeTelemetry = (() => {
 
       if (pose) {
         this.pose = pose;
+        if (this.active && !this.active.firstPose) {
+          this.active.firstPose = {x: pose.x, y: pose.y, time: time ?? csvTime};
+        }
         if (pose.mode && (!this.active?.ending || terminal.test(pose.mode))) this.state = pose.mode;
         if (pose.flag === 'PUSH') this.operation = 'OBSERVE · Đẩy tay';
         if (terminal.test(pose.mode)) this.reason = pose.flag === pose.mode ? this.reason : pose.flag || this.reason;
