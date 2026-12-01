@@ -91,7 +91,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 </head>
 <body>
 <header>
-  <h1>Xem xe · chỉ xem, không điều khiển</h1>
+  <h1>Lái tay · dieu_khien_web</h1>
   <a style="color:var(--chalk)" href="xe_live.html">Theo dõi firmware lộ trình</a>
   <div class="group">
     <button id="bBle" title="Chọn module của xe chạy BLE UART">Kết nối BLE</button>
@@ -105,7 +105,7 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 </header>
 <div id="msg" hidden></div>
 
-<div class="modes" role="group" aria-label="Chế độ" hidden>
+<div class="modes" role="group" aria-label="Chế độ">
   <button id="mDrive" aria-pressed="true">Lái bằng web (W A S D)</button>
   <button id="mHand" aria-pressed="false">Đẩy tay xem cảm biến</button>
 </div>
@@ -114,14 +114,14 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
   <section>
     <canvas id="map" aria-label="Sa bàn: vị trí và đường xe đã đi"></canvas>
     <div class="under">
-      <button id="bZero" hidden>Đưa vị trí về START</button>
+      <button id="bZero">Đưa vị trí về START</button>
       <button id="bClear">Xóa vệt</button>
       <span class="num" id="pose">x – y – mm, hướng –</span>
     </div>
   </section>
 
   <section class="side">
-    <div class="panel" id="drivePanel" hidden>
+    <div class="panel" id="drivePanel">
       <h2>Điều khiển</h2>
       <div class="pad">
         <button class="w" data-k="w" aria-label="Tiến (W)">W</button>
@@ -139,10 +139,10 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
       <div id="flags"></div>
     </div>
 
-    <div class="panel" id="tunePanel" hidden>
+    <div class="panel" id="tunePanel">
       <h2>Tinh chỉnh motor (sửa trực tiếp trên xe)</h2>
       <div class="tune num" id="tuneGrid"></div>
-      <label class="tauto"><input type="checkbox" id="tAuto"> Tự gửi lại khi xe khởi động lại (xe chỉ nhớ tới lúc tắt nguồn)</label>
+      <label class="tauto"><input type="checkbox" id="tAuto" checked> Tự gửi lại khi xe khởi động lại (xe chỉ nhớ tới lúc tắt nguồn)</label>
       <div class="under">
         <button id="tSend" disabled>Gửi xuống xe</button>
         <button id="tGet" disabled>Đọc từ xe</button>
@@ -160,12 +160,12 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
         <div><div class="val" id="r2">–</div><div class="meter" id="m2"><div></div></div><div class="name">Phải thẳng</div></div>
         <div><div class="val" id="r3">–</div><div class="meter" id="m3"><div></div></div><div class="name">Phải chéo</div></div>
       </div>
-      <label class="tauto" id="calPanel" hidden>Khoảng cách thật từ vật tới đầu xe (mm) <input type="number" id="calD" min="1" max="1200" step="5" inputmode="decimal" placeholder="vd 250"></label>
-      <table class="tof num" hidden>
+      <label class="tauto" id="calPanel">Khoảng cách thật từ vật tới đầu xe (mm) <input type="number" id="calD" min="1" max="1200" step="5" inputmode="decimal" placeholder="vd 250"></label>
+      <table class="tof num">
         <thead><tr><th>Cảm biến</th><th>Mẫu</th><th>Đo được</th><th>Thật</th><th>OFFSET</th><th>SCALE</th></tr></thead>
         <tbody id="calBody"></tbody>
       </table>
-      <pre id="calLog" class="num" hidden></pre>
+      <pre id="calLog" class="num"></pre>
     </div>
 
     <div class="panel two">
@@ -444,8 +444,8 @@ async function openBle(dev) {
     connected('BLE ' + (dev.name || ''));
   }
 }
-// CHI XEM: trang khong gui lenh dieu khien / tinh chinh nao xuong xe (chi $PING de do tin hieu)
-const VIEW_ONLY = true;
+// VIEW_ONLY = true: chi xem (chi gui $PING). 1/12: BAT LAI lai tay + tinh chinh (nguoi dung can lai bang web tu may bat ky)
+const VIEW_ONLY = false;
 function send(cmd) { if (link && (!VIEW_ONLY || cmd === '$PING')) link.send(cmd + '\n'); }
 function ping() {
   if (!link) return;
